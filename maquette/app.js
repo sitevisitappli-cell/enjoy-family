@@ -598,4 +598,7 @@ setInterval(() => refresh(false), 60e3); // positions relues chaque minute
 function liveDot() { if (!S) return; const age = Date.now() - S.last.t; $('livedot').className = 'dot' + (age < 20 * 60e3 ? ' live' : age < 6 * H ? ' recent' : ''); }
 setInterval(() => { if (S) { $('last').textContent = `Dernier point ${ago(Date.now() - S.last.t)} · ${fdt(S.last.t)}`; liveDot(); } }, 60e3);
 // une carte ouverte dans un onglet caché ne se dessine pas : on la redessine quand l'onglet redevient visible
-document.addEventListener('visibilitychange', () => { if (!document.hidden && window.map?.resize) { map.resize(); map.triggerRepaint(); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden) return;
+  if (window.map?.resize) { map.resize(); map.triggerRepaint(); }
+  pollLive(); refresh(false); // retour sur la page : position cherchée tout de suite (les onglets en arrière-plan sont ralentis)
+});
