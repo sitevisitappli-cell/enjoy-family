@@ -487,6 +487,14 @@ function drawPanel() {
   $('done').innerHTML = unit(fnm(S.done), 'milles');
   const eta = S.avg && S.avg >= 1 && left != null ? now + left / S.avg * H : null; // distance de la route la plus courte ÷ moyenne 24 h
   $('eta').textContent = eta ? `${fD.format(eta)}, ${new Date(eta).getHours()} h` : '—';
+  // barre de progression de la traversée (parcouru / parcouru + restant)
+  const total = S.done + (left ?? 0), pct = total ? S.done / total : 0;
+  $('progfill').style.width = `${(pct * 100).toFixed(2)}%`; $('progboat').style.left = `${Math.max(2.5, pct * 100).toFixed(2)}%`;
+  $('progdone').textContent = fnm(S.done); $('progleft').textContent = left != null ? f0.format(left) : '—';
+  $('progpct').textContent = `${(pct * 100).toFixed(1).replace('.', ',')} %`;
+  // mini-boussole : flèche au cap du dernier point
+  const okCog = moving && last.cog != null; $('cogarrow').setAttribute('transform', `rotate(${okCog ? last.cog : 0} 13 13)`); $('cogarrow').style.opacity = okCog ? 1 : .25;
+  liveDot();
   $('pos').textContent = dm(last); $('ptime').textContent = fdt(last.t);
   $('src').textContent = last.src === 'a' ? `AIS · ${last.via === 'openwaters' ? 'Open Waters' : 'MarineTraffic'}` : `Balise Garmin${S.interval ? ` · toutes les ${Math.round(S.interval / H)} h` : ''}`;
   $('dep').textContent = `Quinta do Lorde · ${fdt(TRACK[0].t)} (AIS)`;
@@ -574,6 +582,8 @@ async function pollLive() {
 layout(); refresh(true);
 document.fonts?.ready.then(() => layout());
 setInterval(() => refresh(false), 5 * 60e3);
-setInterval(() => { if (S) $('last').textContent = `Dernier point ${ago(Date.now() - S.last.t)} · ${fdt(S.last.t)}`; }, 60e3);
+// voyant : vert si le dernier point a moins de 20 min, jaune moins de 6 h, gris au-delà
+function liveDot() { if (!S) return; const age = Date.now() - S.last.t; $('livedot').className = 'dot' + (age < 20 * 60e3 ? ' live' : age < 6 * H ? ' recent' : ''); }
+setInterval(() => { if (S) { $('last').textContent = `Dernier point ${ago(Date.now() - S.last.t)} · ${fdt(S.last.t)}`; liveDot(); } }, 60e3);
 // une carte ouverte dans un onglet caché ne se dessine pas : on la redessine quand l'onglet redevient visible
 document.addEventListener('visibilitychange', () => { if (!document.hidden && window.map?.resize) { map.resize(); map.triggerRepaint(); } });

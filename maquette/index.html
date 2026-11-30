@@ -98,60 +98,90 @@ body.side .timeline{right:calc(var(--side-w) + 12px + var(--sar));max-width:820p
 .tl-track i{position:absolute;top:2px;width:2px;height:18px;background:var(--ink);left:var(--now);pointer-events:none;border-radius:1px}
 
 /* ---------- Panneau ---------- */
-#panel{position:fixed;z-index:10;background:var(--bg);display:flex;flex-direction:column}
-body.side #panel{top:0;right:0;bottom:0;width:calc(var(--side-w) + var(--sar));border-left:1px solid var(--hair);
-  overflow-y:auto;padding-right:var(--sar);padding-top:var(--sat);padding-bottom:var(--sab)}
+#panel{position:fixed;z-index:10;background:#f3efe7;display:flex;flex-direction:column;color:#0f2a44}
+body.side #panel{top:0;right:0;bottom:0;width:calc(var(--side-w) + var(--sar));border-left:1px solid #e3ddd1;
+  overflow-y:auto;padding-right:var(--sar);padding-bottom:var(--sab)}
 body.side .grip{display:none}
-body.sheet #panel{left:0;right:0;bottom:0;height:min(78dvh, calc(100dvh - 96px - var(--sat)));
-  border-radius:18px 18px 0 0;box-shadow:0 -6px 28px rgba(35,38,42,.14);
+body.sheet #panel{left:0;right:0;bottom:0;height:min(80dvh, calc(100dvh - 90px - var(--sat)));
+  border-radius:20px 20px 0 0;box-shadow:0 -8px 30px rgba(15,42,68,.22);overflow:hidden;
   transform:translateY(calc(100% - var(--peek)));transition:transform .34s cubic-bezier(.2,.8,.2,1);
   padding-left:var(--sal);padding-right:var(--sar)}
 body.sheet #panel.open{transform:translateY(0)}
 body.sheet #panel.dragging{transition:none}
-.head{touch-action:none;cursor:grab;flex:none}
+.head{touch-action:none;cursor:grab;flex:none;position:relative}
 body.side .head{cursor:auto;touch-action:auto}
-.grip{height:22px;display:flex;align-items:center;justify-content:center}
-.grip::before{content:"";width:38px;height:5px;border-radius:3px;background:#d8d1c4}
-.more{flex:1;min-height:0}
+.grip{position:absolute;top:0;left:0;right:0;height:18px;display:flex;align-items:center;justify-content:center;z-index:2}
+.grip::before{content:"";width:40px;height:5px;border-radius:3px;background:rgba(255,255,255,.6)}
+.more{flex:1;min-height:0;padding-bottom:10px}
 body.sheet .more{overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding-bottom:calc(20px + var(--sab));transition:opacity .2s}
 body.sheet #panel:not(.open):not(.dragging) .more{opacity:0;pointer-events:none}
 
-.sec{padding:16px 20px;border-top:1px solid var(--hair)}
-.sec[hidden]{display:none}
-.title{padding:6px 20px 12px;display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
-body.side .title{padding-top:22px}
-.title h1{margin:0;font-size:20px;line-height:1.2;font-weight:650;letter-spacing:-.015em}
-.title .dest{margin-top:2px;font-size:14px;color:var(--ink2)}
-.title .last{margin-top:8px;font-size:13px;color:var(--ink2)}
-.badge{flex:none;margin-top:2px;font-size:12px;font-weight:600;color:var(--ink);background:var(--bg2);border-radius:999px;padding:5px 10px}
+/* bandeau */
+.hero{position:relative;color:#fff;background:linear-gradient(135deg,#0f2a44 0%,#14507a 55%,#0e7c86 100%);padding:18px 18px 14px;overflow:hidden}
+body.side .hero{padding-top:calc(22px + var(--sat))}
+body.sheet .hero{padding:22px 16px 12px}
+.hero::after{content:"";position:absolute;right:-50px;top:-60px;width:220px;height:220px;border-radius:50%;background:radial-gradient(circle,rgba(255,255,255,.12),transparent 68%);pointer-events:none}
+.hero-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.hero h1{margin:0;font-size:22px;font-weight:750;letter-spacing:-.02em;display:flex;align-items:center;gap:8px}
+.hero h1 svg{width:24px;height:24px;color:#f2c94c}
+.hero .dest{margin-top:2px;font-size:13.5px;color:rgba(255,255,255,.8)}
+.badge{flex:none;font-size:12px;font-weight:750;color:#0f2a44;background:#f2c94c;border-radius:999px;padding:5px 11px;box-shadow:0 2px 8px rgba(0,0,0,.18)}
 .badge:empty{display:none}
+.livebox{margin-top:10px;display:inline-flex;align-items:center;gap:7px;font-size:12.5px;color:#fff;background:rgba(255,255,255,.13);border-radius:999px;padding:4px 11px 4px 9px}
+.dot{width:8px;height:8px;border-radius:50%;background:#9aa4ad;flex:none}
+.dot.live{background:#3ddc84;animation:pulse 2s infinite}
+.dot.recent{background:#f2c94c}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(61,220,132,.6)}70%{box-shadow:0 0 0 8px rgba(61,220,132,0)}100%{box-shadow:0 0 0 0 rgba(61,220,132,0)}}
+@media (prefers-reduced-motion:reduce){.dot.live{animation:none}}
+.prog{margin-top:14px}
+.prog-bar{position:relative;height:8px;border-radius:4px;background:rgba(255,255,255,.18)}
+.prog-fill{position:absolute;left:0;top:0;bottom:0;border-radius:4px;background:linear-gradient(90deg,#f2c94c,#ffe9a6);min-width:6px}
+.prog-boat{position:absolute;top:50%;width:22px;height:22px;transform:translate(-50%,-62%);color:#fff;filter:drop-shadow(0 1px 2px rgba(0,0,0,.35))}
+.prog-end{position:absolute;right:-1px;top:50%;width:10px;height:10px;border-radius:50%;border:2px solid #fff;transform:translateY(-50%);background:#0e7c86}
+.prog-ends{display:flex;justify-content:space-between;align-items:baseline;margin-top:7px;font-size:11.5px;color:rgba(255,255,255,.78)}
+.prog-ends b{color:#fff;font-weight:700;font-size:12.5px}
+.prog-ends .pct{font-weight:700;color:#f2c94c}
 
-.grid{display:grid;grid-template-columns:repeat(3,1fr);gap:14px 10px}
-.peek .grid{padding:0 20px 16px}
-.stat .k{font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--ink3);font-weight:500}
-.stat .v{margin-top:3px;font-size:22px;font-weight:620;letter-spacing:-.02em;line-height:1.1}
-.stat .v small{font-size:13px;font-weight:500;color:var(--ink2);letter-spacing:0;margin-left:2px}
-.stat .s{font-size:12px;color:var(--ink2);margin-top:2px}
+/* cartes de chiffres */
+.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;padding:12px 12px 2px}
+.peek{padding-bottom:10px}
+.card{background:#fff;border-radius:14px;padding:11px 9px 9px;position:relative;overflow:hidden;
+  box-shadow:0 1px 2px rgba(15,42,68,.06),0 6px 18px rgba(15,42,68,.07)}
+.card::before{content:"";position:absolute;left:0;top:0;right:0;height:3px;background:var(--acc,#0e7c86)}
+.card .k{display:flex;align-items:center;gap:5px;font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:#6b7280;font-weight:650}
+.card .k svg{width:13px;height:13px;color:var(--acc,#0e7c86);flex:none}
+.card .v{margin-top:5px;font-size:21px;font-weight:750;letter-spacing:-.02em;line-height:1.1;color:#0f2a44;display:flex;align-items:center;gap:4px;white-space:nowrap}
+.card .v small{font-size:11.5px;font-weight:650;color:#6b7280;margin-left:1px}
+.card .s{font-size:10.5px;color:#8a8f98;margin-top:3px}
+.compass{width:21px;height:21px;flex:none}
+body.sheet .card .v{font-size:20px}
 
-.kv{display:grid;grid-template-columns:auto 1fr;gap:6px 16px;font-size:14px}
-.kv dt{color:var(--ink3)}
-.kv dd{margin:0;text-align:right}
+/* blocs */
+.sec{margin:10px 12px 0;padding:14px;background:#fff;border-radius:16px;box-shadow:0 1px 2px rgba(15,42,68,.05),0 6px 18px rgba(15,42,68,.06)}
+.sec[hidden]{display:none}
+.h2{display:flex;align-items:center;gap:7px;font-size:11px;letter-spacing:.07em;text-transform:uppercase;color:#0f2a44;font-weight:750;margin:0 0 11px}
+.h2 svg{width:15px;height:15px;color:#0e7c86;flex:none}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:9px 14px;font-size:13.5px}
+.kv dt{color:#6b7280;display:flex;align-items:center;gap:7px}
+.kv dt svg{width:14px;height:14px;color:#0e7c86;flex:none}
+.kv dd{margin:0;text-align:right;color:#0f2a44;font-weight:550}
 .kv dd i{display:inline-block;width:18px;height:3px;border-radius:2px;vertical-align:middle;margin-right:6px}
-.h2{font-size:11px;letter-spacing:.05em;text-transform:uppercase;color:var(--ink3);font-weight:500;margin:0 0 10px}
 
 .chart{position:relative;touch-action:pan-y}
 .chart svg{display:block;width:100%;height:132px;overflow:visible}
-.tip{position:absolute;top:-6px;pointer-events:none;background:var(--ink);color:var(--bg);font-size:12px;padding:5px 8px;border-radius:8px;
+.tip{position:absolute;top:-6px;pointer-events:none;background:#0f2a44;color:#fff;font-size:12px;padding:5px 8px;border-radius:8px;
   white-space:nowrap;transform:translate(-50%,-100%);opacity:0;transition:opacity .12s}
-.tip strong{font-weight:650}
+.tip strong{font-weight:700}
 .tip span{opacity:.75;margin-left:6px}
 
 .legs{list-style:none;margin:0;padding:0}
-.legs li{display:grid;grid-template-columns:22px 1fr;gap:2px 8px;padding:9px 0;border-top:1px solid var(--hair)}
-.legs li:first-child{border-top:0;padding-top:0}
-.legs .i{grid-row:span 2;font-size:12px;font-weight:600;color:var(--ink2);background:var(--bg2);border-radius:6px;height:22px;display:grid;place-items:center}
-.legs .n{font-size:14px;font-weight:550}
-.legs .d{font-size:12.5px;color:var(--ink2)}
+.legs li{position:relative;padding:0 0 12px 28px}
+.legs li::before{content:"";position:absolute;left:9px;top:20px;bottom:2px;width:2px;background:#e3ddd1;border-radius:1px}
+.legs li:last-child{padding-bottom:0}
+.legs li:last-child::before{display:none}
+.legs .i{position:absolute;left:0;top:0;width:20px;height:20px;border-radius:50%;background:linear-gradient(135deg,#14507a,#0e7c86);color:#fff;font-size:10.5px;font-weight:750;display:grid;place-items:center}
+.legs .n{font-size:14px;font-weight:700;color:#0f2a44}
+.legs .d{font-size:12.5px;color:#6b7280;margin-top:2px}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
 
 /* ---------- Marqueurs, popups, crédits ---------- */
@@ -213,60 +243,63 @@ body.side .title{padding-top:22px}
 <aside id="panel" aria-label="Données du bateau">
   <div class="head" id="head">
     <div class="grip"></div>
-    <div class="title">
-      <div>
-        <h1>Enjoy Family</h1>
-        <div class="dest">→ Le Marin, Martinique</div>
-        <div class="last num" id="last"></div>
+    <div class="hero">
+      <div class="hero-top">
+        <h1><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M11 2.5v13.2H4.6L11 2.5z"/><path d="M12.6 5.2l6 10.5h-6V5.2z" opacity=".85"/><path d="M2.5 17.2h19l-2.4 3.6H4.9l-2.4-3.6z"/></svg>Enjoy Family</h1>
+        <div class="badge num" id="day"></div>
       </div>
-      <div class="badge num" id="day"></div>
+      <div class="dest">→ Le Marin, Martinique</div>
+      <div class="livebox"><span class="dot" id="livedot"></span><span class="num" id="last"></span></div>
+      <div class="prog" id="prog">
+        <div class="prog-bar"><div class="prog-fill" id="progfill"></div><span class="prog-end"></span><svg class="prog-boat" id="progboat" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M11 2.5v13.2H4.6L11 2.5z"/><path d="M12.6 5.2l6 10.5h-6V5.2z" opacity=".85"/><path d="M2.5 17.2h19l-2.4 3.6H4.9l-2.4-3.6z"/></svg></div>
+        <div class="prog-ends num"><span><b id="progdone"></b> milles</span><span class="pct" id="progpct"></span><span><b id="progleft"></b> restants</span></div>
+      </div>
     </div>
     <div class="peek">
-      <div class="grid">
-        <div class="stat"><div class="k">Vitesse</div><div class="v num" id="sog"></div></div>
-        <div class="stat"><div class="k">Cap</div><div class="v num" id="cog"></div></div>
-        <div class="stat"><div class="k">Restant</div><div class="v num" id="left"></div><div class="s">route la plus courte</div></div>
+      <div class="cards">
+        <div class="card" style="--acc:#0e7c86"><div class="k"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 17a8 8 0 1 1 16 0"/><path d="M12 17l4.5-5.5"/></svg>Vitesse</div><div class="v num" id="sog"></div></div>
+        <div class="card" style="--acc:#14507a"><div class="k"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2.3 5.2-4.7 1.8 2.3-5.2 4.7-1.8z"/></svg>Cap</div><div class="v num"><svg class="compass" viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="11.5" fill="#eef4f8" stroke="#cdd9e3"/><text x="13" y="6.6" font-size="5.2" text-anchor="middle" fill="#14507a" font-weight="700" font-family="Inter,system-ui,sans-serif">N</text><g id="cogarrow"><path d="M13 7.5 L16 18 L13 16 L10 18 Z" fill="#14507a"/></g></svg><span id="cog"></span></div></div>
+        <div class="card" style="--acc:#c9a227"><div class="k"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4"/><path d="M5 4h12l-2.5 4L17 12H5"/></svg>Restant</div><div class="v num" id="left"></div><div class="s">route la plus courte</div></div>
       </div>
     </div>
   </div>
 
   <div class="more">
-    <div class="sec">
-      <div class="grid">
-        <div class="stat"><div class="k">Moy. 24 h</div><div class="v num" id="avg"></div></div>
-        <div class="stat"><div class="k">Parcouru</div><div class="v num" id="done"></div></div>
-        <div class="stat"><div class="k">Arrivée</div><div class="v num" id="eta" style="font-size:18px"></div><div class="s">moyenne 24 h</div></div>
-      </div>
+    <div class="cards">
+      <div class="card" style="--acc:#3a8fc0"><div class="k"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>Moy. 24 h</div><div class="v num" id="avg"></div></div>
+      <div class="card" style="--acc:#4caf6a"><div class="k"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19c4-1 3-6 7-7s4-5 9-6"/><circle cx="4" cy="19" r="1.6"/></svg>Parcouru</div><div class="v num" id="done"></div></div>
+      <div class="card" style="--acc:#d6336c"><div class="k"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Arrivée</div><div class="v num" id="eta" style="font-size:16px"></div><div class="s">moyenne 24 h</div></div>
     </div>
 
     <div class="sec">
+      <div class="h2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 21s-6-5.6-6-11a6 6 0 1 1 12 0c0 5.4-6 11-6 11z"/><circle cx="12" cy="10" r="2.2"/></svg>Position</div>
       <dl class="kv num">
-        <dt>Position</dt><dd id="pos"></dd>
-        <dt>Heure du point</dt><dd id="ptime"></dd>
-        <dt>Source</dt><dd id="src"></dd>
-        <dt id="estrow" hidden>Estimée</dt><dd id="estval" hidden></dd>
-        <dt>Départ</dt><dd id="dep"></dd>
+        <dt><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M12 21s-6-5.6-6-11a6 6 0 1 1 12 0c0 5.4-6 11-6 11z"/><circle cx="12" cy="10" r="2.2"/></svg>Coordonnées</dt><dd id="pos"></dd>
+        <dt><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Heure du point</dt><dd id="ptime"></dd>
+        <dt><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 13v8"/><path d="M8.5 9.5a5 5 0 0 1 7 0"/><path d="M5.6 6.6a9 9 0 0 1 12.8 0"/><circle cx="12" cy="12" r="1.3" fill="currentColor"/></svg>Source</dt><dd id="src"></dd>
+        <dt id="estrow" hidden><svg viewBox="0 0 24 24" fill="none" stroke="#d6336c" stroke-width="2" stroke-linecap="round" stroke-dasharray="2.5 2.5" aria-hidden="true"><circle cx="12" cy="12" r="8"/></svg>Estimée</dt><dd id="estval" hidden></dd>
+        <dt><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="5" r="2"/><path d="M12 7v14"/><path d="M5 13a7 7 0 0 0 14 0"/><path d="M9 11h6"/></svg>Départ</dt><dd id="dep"></dd>
       </dl>
     </div>
 
     <div class="sec" id="wx" hidden>
-      <div class="h2" id="wxh">Météo au bateau</div>
+      <div class="h2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 8h11a3 3 0 1 0-3-3"/><path d="M3 12h16a3 3 0 1 1-3 3"/><path d="M3 16h7"/></svg><span id="wxh">Météo au bateau</span></div>
       <dl class="kv num" id="wxkv"></dl>
     </div>
 
     <div class="sec" id="routesec" hidden>
-      <div class="h2">Route</div>
+      <div class="h2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-dasharray="3 3" aria-hidden="true"><path d="M4 20C10 18 8 6 20 4"/></svg>Route</div>
       <dl class="kv num" id="routekv"></dl>
     </div>
 
     <div class="sec" id="chartsec">
-      <div class="h2" id="charth">Vitesse · étape en cours (nœuds)</div>
+      <div class="h2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l5-6 4 3 6-8"/><path d="M3 21h18"/></svg><span id="charth">Vitesse · étape en cours (nœuds)</span></div>
       <div class="chart" id="chart"><div class="tip" id="tip"></div></div>
       <table class="sr" id="charttable"></table>
     </div>
 
     <div class="sec">
-      <div class="h2">Étapes</div>
+      <div class="h2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4"/><path d="M5 4h12l-2.5 4L17 12H5"/></svg>Étapes</div>
       <ol class="legs" id="legs"></ol>
     </div>
   </div>
