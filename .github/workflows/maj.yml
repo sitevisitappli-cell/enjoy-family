@@ -48,9 +48,10 @@ jobs:
         run: |
           # quota Open-Meteo gratuit : 10 000 appels/jour. Grille fine toutes les 6 h, grille large à 00 h et 12 h UTC (≈ 7 100 appels/jour)
           H=$((10#$(date -u +%H))); M=$((10#$(date -u +%M)))
-          if [ "${{ github.event_name }}" != "schedule" ] || [ ! -s maquette/meteo.json ] || { [ $((H % 12)) -eq 0 ] && [ $M -lt 15 ]; }; then
+          # un envoi de code (push) ne relance pas la météo : seulement les passages planifiés ou un lancement manuel
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ ! -s maquette/meteo.json ] || { [ "${{ github.event_name }}" = "schedule" ] && [ $((H % 12)) -eq 0 ] && [ $M -lt 15 ]; }; then
             node outils/meteo_grille.mjs
-          elif [ $((H % 6)) -eq 0 ] && [ $M -lt 15 ]; then
+          elif [ "${{ github.event_name }}" = "schedule" ] && [ $((H % 6)) -eq 0 ] && [ $M -lt 15 ]; then
             GRILLES=fine node outils/meteo_grille.mjs
           else
             echo "pas de mise à jour météo à ce passage"
