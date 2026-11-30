@@ -14,6 +14,9 @@ function nm(a, b) { const p1 = rad(a.lat), p2 = rad(b.lat), dp = p2 - p1, dl = r
   return 2 * 3440.065 * Math.asin(Math.sqrt(Math.sin(dp / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2)); }
 function brg(a, b) { const p1 = rad(a.lat), p2 = rad(b.lat), dl = rad(b.lon - a.lon);
   return (deg(Math.atan2(Math.sin(dl) * Math.cos(p2), Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl))) + 360) % 360; }
+function move(p, h, d) { const δ = d / 3440.065, θ = rad(h), φ1 = rad(p.lat), λ1 = rad(p.lon);
+  const φ2 = Math.asin(Math.sin(φ1) * Math.cos(δ) + Math.cos(φ1) * Math.sin(δ) * Math.cos(θ));
+  return { lat: deg(φ2), lon: deg(λ1 + Math.atan2(Math.sin(θ) * Math.sin(δ) * Math.cos(φ1), Math.cos(δ) - Math.sin(φ1) * Math.sin(φ2))) }; }
 const merc = lat => Math.log(Math.tan(Math.PI / 4 + rad(lat) / 2));
 const imerc = y => deg(2 * Math.atan(Math.exp(y)) - Math.PI / 2);
 
@@ -179,6 +182,9 @@ const boatEl = document.createElement('div'); boatEl.className = 'boat';
 const boatMk = new maplibregl.Marker({ element: boatEl, rotationAlignment: 'map' }).setLngLat([-16.74, 32.67]);
 const ghostEl = document.createElement('div'); ghostEl.className = 'boat ghost'; ghostEl.innerHTML = boatSvg(true, '#faf8f4');
 const ghostMk = new maplibregl.Marker({ element: ghostEl, rotationAlignment: 'map' }).setLngLat([-16.74, 32.67]);
+const estEl = document.createElement('div'); estEl.className = 'boat est';
+estEl.innerHTML = '<svg viewBox="-17 -17 34 34"><path d="M0-13 L8 10 L0 5 L-8 10 Z" fill="rgba(179,139,54,.35)" stroke="#b38b36" stroke-width="1.8" stroke-dasharray="3 2" stroke-linejoin="round"/></svg>';
+const estMk = new maplibregl.Marker({ element: estEl, rotationAlignment: 'map' }).setLngLat([-16.74, 32.67]);
 const mkLabel = (cls, name) => { const el = document.createElement('div'); el.className = cls; el.innerHTML = '<i></i><span></span>'; el.querySelector('span').textContent = name; return el; };
 const destMk = new maplibregl.Marker({ element: mkLabel('destm', DEST.name), anchor: 'left', offset: [-6, 0] }).setLngLat([DEST.lon, DEST.lat]);
 let depMk = null;
@@ -189,6 +195,7 @@ let mapReady = false;
 
 map.on('load', () => {
   document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
+  map.once('idle', () => document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show')); // crédits repliés (ⓘ)
   icon('ef-arrow', (x, s) => { x.beginPath(); x.moveTo(s / 2, 4); x.lineTo(s * .74, s * .5); x.lineTo(s * .57, s * .46); x.lineTo(s * .57, s - 4);
     x.lineTo(s * .43, s - 4); x.lineTo(s * .43, s * .46); x.lineTo(s * .26, s * .5); x.closePath();
     x.lineWidth = 3; x.strokeStyle = 'rgba(250,248,244,.85)'; x.stroke(); x.fillStyle = 'rgba(35,38,42,.8)'; x.fill(); });
@@ -200,7 +207,8 @@ map.on('load', () => {
     map.addSource(g, { type: 'image', url: BLANK, coordinates: [[-62, 33], [-14, 33], [-14, 12], [-62, 12]] });
     map.addLayer({ id: g, type: 'raster', source: g, paint: { 'raster-opacity': 0.55, 'raster-resampling': 'linear', 'raster-fade-duration': 0 }, layout: { visibility: 'none' } }, underLand);
   }
-  ['arrows', 'rshort', 'track', 'tpts'].forEach(id => map.addSource(id, { type: 'geojson', data: EMPTY }));
+  ['arrows', 'rshort', 'track', 'tpts', 'est'].forEach(id => map.addSource(id, { type: 'geojson', data: EMPTY }));
+  map.addLayer({ id: 'est', type: 'line', source: 'est', paint: { 'line-color': '#b38b36', 'line-width': 2, 'line-dasharray': [1, 1.5], 'line-opacity': .9 } });
   // quadrillage (5° de loin, 1° de près) et zone de nuit
   map.addSource('grat', { type: 'geojson', data: graticule() }); map.addSource('night', { type: 'geojson', data: EMPTY });
   map.addLayer({ id: 'night', type: 'fill', source: 'night', paint: { 'fill-color': '#0b1e3a', 'fill-opacity': .16 } });
@@ -226,7 +234,7 @@ map.on('load', () => {
   map.on('mouseenter', 'tpts-hit', () => map.getCanvas().style.cursor = 'pointer');
   map.on('mouseleave', 'tpts-hit', () => map.getCanvas().style.cursor = '');
   destMk.addTo(map); boatMk.addTo(map);
-  mapReady = true; if (S) { drawMapData(); focusBoat(false); setT(T, true); if (wxMode !== 'off') flowStart(); }
+  mapReady = true; if (S) { drawMapData(); drawEstimate(); focusBoat(false); setT(T, true); if (wxMode !== 'off') flowStart(); }
 });
 
 function drawMapData() {
@@ -243,7 +251,41 @@ function drawMapData() {
   if (!depMk) { const d = TRACK[0]; depMk = new maplibregl.Marker({ element: mkLabel('destm dep', 'Quinta do Lorde'), anchor: 'right', offset: [6, 0] }).setLngLat([d.lon, d.lat]).addTo(map); }
 }
 // à l'ouverture : centré sur le bateau, zoom de navigation côtière
-function focusBoat(anim) { if (!S) return; map.easeTo({ center: [S.last.lon, S.last.lat], zoom: 9.5, padding: pad(), duration: anim ? 700 : 0 }); }
+/* Position estimée : depuis le dernier point reçu, à la vitesse et au cap moyens récents.
+   Recalée à chaque nouveau point (balise toutes les 4 h, AIS dès qu'il capte). Pas d'estimation au-delà de 24 h. */
+function estimate(now) {
+  if (!S) return null; const last = S.last, dt = (now - last.t) / H; if (dt < 5 / 60 || dt > 24) return null;
+  // fenêtre : la dernière heure si l'AIS est dense, sinon les 4,5 dernières heures (deux points de balise)
+  let w = TRACK.filter(p => p.t >= last.t - H); if (w.length < 3 || last.t - w[0].t < 30 * 60e3) w = TRACK.filter(p => p.t >= last.t - 4.5 * H);
+  let sog = last.sog, cog = last.cog;
+  if (w.length >= 2 && last.t - w[0].t >= 30 * 60e3) { let d = 0; for (let k = 1; k < w.length; k++) d += nm(w[k - 1], w[k]); sog = d / ((last.t - w[0].t) / H); cog = brg(w[0], last); }
+  if (!sog || sog < .5 || cog == null) return null;
+  return { ...move(last, cog, sog * dt), sog, cog, from: last.t };
+}
+function drawEstimate() {
+  const e = estimate(Date.now()); if (!mapReady) return e;
+  if (!e) { estMk.remove(); map.getSource('est')?.setData(EMPTY); $('estrow').hidden = $('estval').hidden = true; return null; }
+  estMk.setLngLat([e.lon, e.lat]).setRotation(e.cog); if (!estMk._map) estMk.addTo(map);
+  map.getSource('est')?.setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: [[S.last.lon, S.last.lat], [e.lon, e.lat]] } });
+  $('estrow').hidden = $('estval').hidden = false;
+  $('estval').textContent = `${dm(e)} · ${f1.format(e.sog)} nd au ${Math.round(e.cog)}° depuis ${fHM.format(e.from)}`;
+  return e;
+}
+setInterval(drawEstimate, 5000);
+// décompte jusqu'au prochain point attendu de la balise Garmin (intervalle mesuré, 4 h par défaut)
+function tickNext() {
+  const box = $('next'), g = TRACK.filter(p => p.src === 'g'); if (!g.length) { box.hidden = true; return; }
+  const iv = (S && S.interval) || 4 * H, next = g[g.length - 1].t + iv, rem = next - Date.now(), frac = Math.min(1, Math.max(0, 1 - rem / iv));
+  box.hidden = false; $('nextring').style.strokeDashoffset = (50.27 * (1 - frac)).toFixed(2);
+  const t = $('nexttxt'); t.textContent = '';
+  if (rem > 0) { const hh = Math.floor(rem / H), mm = Math.floor(rem / 60e3) % 60, ss = Math.floor(rem / 1000) % 60, b = document.createElement('b');
+    const small = body.classList.contains('sheet');
+    b.textContent = small ? `${hh}:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}` : `${hh} h ${String(mm).padStart(2, '0')} min ${String(ss).padStart(2, '0')} s`;
+    t.append(small ? 'Garmin dans ' : 'Balise Garmin dans ', b); }
+  else { const b = document.createElement('b'); b.textContent = fHM.format(next); t.append(body.classList.contains('sheet') ? 'Garmin attendu ' : 'Balise Garmin : point attendu à ', b); }
+}
+setInterval(tickNext, 1000);
+function focusBoat(anim) { if (!S) return; const e = estimate(Date.now()) || S.last; map.easeTo({ center: [e.lon, e.lat], zoom: 9.5, padding: pad(), duration: anim ? 700 : 0 }); }
 function overview(anim) { const b = new maplibregl.LngLatBounds(); TRACK.forEach(p => b.extend([p.lon, p.lat])); routeLine().forEach(c => b.extend(c));
   b.extend([DEST.lon, DEST.lat]); map.fitBounds(b, { padding: pad(), duration: anim ? 700 : 0, maxZoom: 9 }); }
 
@@ -434,6 +476,7 @@ function drawPanel() {
   $('pos').textContent = dm(last); $('ptime').textContent = fdt(last.t);
   $('src').textContent = last.src === 'a' ? `AIS · ${last.via === 'openwaters' ? 'Open Waters' : 'MarineTraffic'}` : `Balise Garmin${S.interval ? ` · toutes les ${Math.round(S.interval / H)} h` : ''}`;
   $('dep').textContent = `Quinta do Lorde · ${fdt(TRACK[0].t)} (AIS)`;
+  drawEstimate(); tickNext();
   // route la plus courte
   const rk = $('routekv'); rk.textContent = ''; $('routesec').hidden = !ROUTE?.courte;
   if (ROUTE?.courte) {
@@ -486,7 +529,7 @@ function drawChart(pts) {
 }
 
 /* ---------- Démarrage ---------- */
-$('recenter').addEventListener('click', () => { if (S) map.easeTo({ center: [S.last.lon, S.last.lat], zoom: Math.max(map.getZoom(), 11), padding: pad(), duration: 700 }); });
+$('recenter').addEventListener('click', () => { if (!S) return; const e = estimate(Date.now()) || S.last; map.easeTo({ center: [e.lon, e.lat], zoom: Math.max(map.getZoom(), 11), padding: pad(), duration: 700 }); });
 $('overview').addEventListener('click', () => overview(true));
 sideMQ.addEventListener('change', () => { layout(); if (S) overview(false); });
 window.addEventListener('resize', () => { layout(); const L = S && [...S.legs].reverse().find(l => l.pts.length >= 2); if (L) drawChart(L.pts); });

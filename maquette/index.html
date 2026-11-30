@@ -52,6 +52,17 @@ body.side .mock{left:calc((100% - var(--side-w)) / 2)}
 .coords:empty{display:none}
 @media (hover:none){.coords{display:none}}
 
+/* ---------- Décompte jusqu'au prochain point de la balise ---------- */
+.next{position:fixed;z-index:6;top:calc(14px + var(--sat));left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:7px;
+  background:rgba(250,248,244,.95);border:1px solid var(--hair);border-radius:999px;padding:4px 12px 4px 5px;font-size:12px;color:var(--ink2);
+  box-shadow:0 2px 10px rgba(35,38,42,.10);white-space:nowrap;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
+.next[hidden]{display:none}
+body.side .next{left:calc((100% - var(--side-w)) / 2)}
+.next svg{width:20px;height:20px;transform:rotate(-90deg)}
+.next .bg{fill:none;stroke:#e5dfd4;stroke-width:3}
+.next .fg{fill:none;stroke:#b38b36;stroke-width:3;stroke-linecap:round;stroke-dasharray:50.27;transition:stroke-dashoffset .9s linear}
+.next b{color:var(--ink);font-weight:600}
+
 /* ---------- Échelle de couleurs ---------- */
 .scale{position:fixed;z-index:4;left:calc(12px + var(--sal));bottom:calc(var(--tl-b) + 64px);width:220px;
   background:rgba(250,248,244,.94);border:1px solid var(--hair);border-radius:10px;padding:6px 8px 4px}
@@ -145,6 +156,7 @@ body.side .title{padding-top:22px}
 .boat{width:34px;height:34px;display:grid;place-items:center;pointer-events:none}
 .boat svg{width:34px;height:34px;overflow:visible;filter:drop-shadow(0 1px 2px rgba(35,38,42,.35))}
 .boat.ghost{opacity:.85}
+.boat.est{opacity:.95}
 .destm{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:600;color:var(--ink);pointer-events:none;text-shadow:0 0 3px var(--bg),0 0 3px var(--bg)}
 .destm i{width:12px;height:12px;border-radius:50%;border:2px solid var(--ink);background:var(--bg)}
 .destm.dep{flex-direction:row-reverse}
@@ -178,6 +190,7 @@ body.side .title{padding-top:22px}
 </div>
 
 <div class="coords num" id="coords"></div>
+<div class="next num" id="next" hidden><svg viewBox="0 0 20 20" aria-hidden="true"><circle class="bg" cx="10" cy="10" r="8"/><circle class="fg" id="nextring" cx="10" cy="10" r="8"/></svg><span id="nexttxt"></span></div>
 <div class="scale" id="scale" hidden><div class="u" id="scaleu"></div><div class="bar" id="scalebar"></div><div class="ticks num" id="scaleticks"></div></div>
 
 <div class="timeline" id="timeline">
@@ -225,6 +238,7 @@ body.side .title{padding-top:22px}
         <dt>Position</dt><dd id="pos"></dd>
         <dt>Heure du point</dt><dd id="ptime"></dd>
         <dt>Source</dt><dd id="src"></dd>
+        <dt id="estrow" hidden>Estimée</dt><dd id="estval" hidden></dd>
         <dt>Départ</dt><dd id="dep"></dd>
       </dl>
     </div>
