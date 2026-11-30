@@ -1,6 +1,6 @@
 # Mise à jour automatique du suivi d'Enjoy Family et publication sur GitHub Pages.
 # Toutes les 15 min : balise Garmin, AIS Open Waters, route la plus courte.
-# Toutes les 6 h (à 00:05, 06:05, 12:05, 18:05 UTC) : grilles météo Open-Meteo.
+# Météo Open-Meteo : grille fine autour du bateau toutes les 6 h, grille large de la traversée à 00 h et 12 h UTC.
 name: Mise à jour du suivi
 
 on:
@@ -46,9 +46,12 @@ jobs:
       - name: Météo (toutes les 6 h, ou au lancement manuel)
         continue-on-error: true
         run: |
-          H=$(date -u +%H); M=$(date -u +%M)
-          if [ "${{ github.event_name }}" != "schedule" ] || { [ $((10#$H % 6)) -eq 0 ] && [ $((10#$M)) -lt 15 ]; } || [ ! -s maquette/meteo.json ]; then
+          # quota Open-Meteo gratuit : 10 000 appels/jour. Grille fine toutes les 6 h, grille large à 00 h et 12 h UTC (≈ 7 100 appels/jour)
+          H=$((10#$(date -u +%H))); M=$((10#$(date -u +%M)))
+          if [ "${{ github.event_name }}" != "schedule" ] || [ ! -s maquette/meteo.json ] || { [ $((H % 12)) -eq 0 ] && [ $M -lt 15 ]; }; then
             node outils/meteo_grille.mjs
+          elif [ $((H % 6)) -eq 0 ] && [ $M -lt 15 ]; then
+            GRILLES=fine node outils/meteo_grille.mjs
           else
             echo "pas de mise à jour météo à ce passage"
           fi

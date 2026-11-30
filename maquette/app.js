@@ -40,6 +40,7 @@ const unit = (v, u) => `${v}<small>${u}</small>`;
 const RAMPS = {
   wind: { unit: 'nœuds', max: 40, ticks: [0, 10, 20, 30, 40], stops: [[0, [63, 95, 168]], [5, [58, 143, 192]], [10, [63, 183, 166]], [15, [108, 193, 96]], [20, [227, 201, 74]], [25, [234, 138, 53]], [30, [214, 70, 58]], [35, [178, 58, 122]], [45, [109, 58, 150]]] },
   wave: { unit: 'mètres', max: 6, ticks: [0, 1, 2, 3, 4, 6], stops: [[0, [214, 236, 244]], [0.5, [160, 214, 234]], [1, [95, 186, 222]], [2, [58, 138, 205]], [3, [88, 92, 192]], [4, [138, 70, 181]], [5, [194, 54, 143]], [7, [224, 72, 76]]] },
+  swell: { unit: 'mètres', max: 6, ticks: [0, 1, 2, 3, 4, 6], stops: [[0, [214, 236, 244]], [0.5, [160, 214, 234]], [1, [95, 186, 222]], [2, [58, 138, 205]], [3, [88, 92, 192]], [4, [138, 70, 181]], [5, [194, 54, 143]], [7, [224, 72, 76]]] },
   speed: { stops: [[0, [154, 164, 173]], [2, [91, 143, 209]], [4, [63, 183, 166]], [6, [108, 193, 96]], [8, [227, 201, 74]], [10, [234, 138, 53]]] },
 };
 function rampColor(ramp, v) { const s = ramp.stops; if (v <= s[0][0]) return s[0][1]; for (let i = 1; i < s.length; i++) if (v <= s[i][0]) {
@@ -81,7 +82,8 @@ function sample(lat, lon, t) { // conditions interpolées (grille fine si possib
   const tl = (A) => bil(g, A, t0, fy, fx) * (1 - a) + bil(g, A, t1, fy, fx) * a;
   const u = tl(g.U), v = tl(g.V);
   const out = { tws: Math.hypot(u, v), twd: (deg(Math.atan2(-u, -v)) + 360) % 360, gust: tl(g.wg) / 10, beyond: t > L.tEnd };
-  if (t <= g.tEndW) { const tw = Math.min(t0, g.ntw - 1), h = bil(g, g.wh, tw, fy, fx); if (h >= 0) { out.wave = h / 10; out.wavep = bil(g, g.whp, tw, fy, fx) / 10; out.waved = bil(g, g.whd, tw, fy, fx); } }
+  if (t <= g.tEndW) { const tw = Math.min(t0, g.ntw - 1), h = bil(g, g.wh, tw, fy, fx); if (h >= 0) { out.wave = h / 10; out.wavep = bil(g, g.whp, tw, fy, fx) / 10; out.waved = bil(g, g.whd, tw, fy, fx); }
+    if (g.sh) { const sh = bil(g, g.sh, tw, fy, fx); if (sh >= 0) { out.swell = sh / 10; out.swellp = bil(g, g.shp, tw, fy, fx) / 10; out.swelld = bil(g, g.shd, tw, fy, fx); } } }
   return out;
 }
 
@@ -149,9 +151,19 @@ const map = new maplibregl.Map({ container: 'map', style: 'https://tiles.openwat
 map.touchZoomRotate.disableRotation();
 map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: 'Météo <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> · AIS <a href="https://openwaters.io/ais/" target="_blank" rel="noopener">Open Waters</a>' }), 'top-left');
 // flèches recalculées à chaque déplacement de la carte ; coordonnées sous le curseur (ordinateur)
-map.on('moveend', () => { if (wxMode === 'wave' && METEO && map.getSource('arrows')) map.getSource('arrows').setData(arrows(wxMode, T)); });
-map.on('mousemove', e => { const c = $('coords'); if (c) c.textContent = dm({ lat: e.lngLat.lat, lon: e.lngLat.lng }); });
+// étiquette sous le curseur : coordonnées, vent, vagues et houle au point, à l'heure affichée sur la frise
+function pointInfo(lat, lon) { const lines = [dm({ lat, lon })]; const w = METEO && inGrid(METEO.grids.large, lat, lon) ? sample(lat, lon, T) : null;
+  if (w) { lines.push(`Vent ${f0.format(w.tws)} nd ${card(w.twd)} · rafales ${f0.format(w.gust)} nd`); if (w.wave != null) lines.push(`Vagues ${f1.format(w.wave)} m · ${f0.format(w.wavep)} s · ${card(w.waved)}`);
+    if (w.swell != null) lines.push(`Houle ${f1.format(w.swell)} m · ${f0.format(w.swellp)} s · ${card(w.swelld)}`); }
+  return lines; }
+map.on('mousemove', e => { const c = $('coords'); if (!c) return; c.textContent = '';
+  pointInfo(e.lngLat.lat, e.lngLat.lng).forEach((t, i) => { const d = document.createElement(i ? 'div' : 'b'); d.textContent = t; c.append(d); });
+  const x = e.originalEvent.clientX, y = e.originalEvent.clientY; c.style.left = Math.min(x + 16, innerWidth - c.offsetWidth - 8) + 'px'; c.style.top = Math.max(y - c.offsetHeight - 12, 8) + 'px'; });
 map.on('mouseout', () => { const c = $('coords'); if (c) c.textContent = ''; });
+const tapPop = new maplibregl.Popup({ closeButton: false, offset: 8, className: 'tap' });
+map.on('click', e => { if (matchMedia('(hover: hover)').matches) return; if (map.queryRenderedFeatures(e.point, { layers: ['tpts-hit'] }).length) return;
+  const el = document.createElement('div'); el.className = 'pop'; pointInfo(e.lngLat.lat, e.lngLat.lng).forEach((t, i) => { const d = document.createElement(i ? 'div' : 'b'); d.textContent = t; el.append(d); });
+  tapPop.setLngLat(e.lngLat).setDOMContent(el).addTo(map); });
 window.map = map;
 
 function icon(name, draw, size = 40) { const c = document.createElement('canvas'); c.width = c.height = size; const x = c.getContext('2d'); draw(x, size);
@@ -212,7 +224,7 @@ map.on('load', () => {
   map.on('mouseenter', 'tpts-hit', () => map.getCanvas().style.cursor = 'pointer');
   map.on('mouseleave', 'tpts-hit', () => map.getCanvas().style.cursor = '');
   destMk.addTo(map); boatMk.addTo(map);
-  mapReady = true; if (S) { drawMapData(); focusBoat(false); setT(T, true); if (wxMode === 'wind') flowStart(); }
+  mapReady = true; if (S) { drawMapData(); focusBoat(false); setT(T, true); if (wxMode !== 'off') flowStart(); }
 });
 
 function drawMapData() {
@@ -236,7 +248,7 @@ function overview(anim) { const b = new maplibregl.LngLatBounds(); TRACK.forEach
 /* ---------- Calques météo (rendu d'une grille en projection Mercator) ---------- */
 let wxMode = localStorage.getItem('ef.wxmode') || 'off', wxKey = '';
 function gridImage(g, mode, t, hole) {
-  const ti = Math.min(Math.max(Math.round((t / 1000 - g.t0) / g.dt), 0), (mode === 'wave' ? g.ntw : g.nt) - 1);
+  const ti = Math.min(Math.max(Math.round((t / 1000 - g.t0) / g.dt), 0), (mode === 'wind' ? g.nt : g.ntw) - 1);
   const ppd = g.dlat <= .1 ? 120 : g.dlat < 1 ? 64 : 16, W = Math.round((g.lon1 - g.lon0) * ppd), yN = merc(g.lat1), yS = merc(g.lat0);
   const Hh = Math.round(W * (yN - yS) / rad(g.lon1 - g.lon0));
   const c = document.createElement('canvas'); c.width = W; c.height = Hh; const ctx = c.getContext('2d'), img = ctx.createImageData(W, Hh), px = img.data;
@@ -249,7 +261,7 @@ function gridImage(g, mode, t, hole) {
       if (hole && lat > hole.lat0 + FE && lat < hole.lat1 - FE && lonP > hole.lon0 + FE && lonP < hole.lon1 - FE) continue;
       const alpha = g.dlat <= .1 ? Math.max(0, Math.min(1, Math.min(lat - g.lat0, g.lat1 - lat, lonP - g.lon0, g.lon1 - lonP) / FE)) * 255 : 255;
       if (mode === 'wind') { const u = bil(g, g.U, ti, fy, fx), w = bil(g, g.V, ti, fy, fx); v = Math.hypot(u, w); }
-      else { v = bil(g, g.wh, ti, fy, fx); if (v < 0) continue; v /= 10; }
+      else { const A = mode === 'swell' ? g.sh : g.wh; if (!A) continue; v = bil(g, A, ti, fy, fx); if (v < 0) continue; v /= 10; }
       const col = rampColor(ramp, v), o = (y * W + x) * 4; px[o] = col[0]; px[o + 1] = col[1]; px[o + 2] = col[2]; px[o + 3] = alpha;
     }
   }
@@ -281,17 +293,16 @@ function drawWx(t) {
   if (!mapReady || !METEO) return;
   const on = wxMode !== 'off';
   ['wxL', 'wxF'].forEach(id => map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'));
-  map.setLayoutProperty('arrows', 'visibility', wxMode === 'wave' ? 'visible' : 'none'); // vent : les particules suffisent
+  map.setLayoutProperty('arrows', 'visibility', 'none'); // les particules animées remplacent les flèches
   $('scale').hidden = !on; $('wx').hidden = !on;
   if (!on) return;
   const L = METEO.grids.large, F = METEO.grids.fine, step = Math.round((t / 1000 - L.t0) / L.dt);
   const fstep = F ? Math.round((t / 1000 - F.t0) / F.dt) : 0, key = `${wxMode}|${step}|${t <= (F?.tEnd || 0) ? fstep : ''}`; if (key === wxKey) return; wxKey = key;
-  const fineOn = F && t <= F.tEnd && (wxMode === 'wind' || t <= F.tEndW);
+  const fineOn = F && t <= F.tEnd && (wxMode === 'wind' || t <= F.tEndW) && (wxMode !== 'swell' || F.sh);
   const li = gridImage(L, wxMode, t, fineOn ? F : null); map.getSource('wxL').updateImage({ url: li.url, coordinates: li.coordinates });
   if (fineOn) { const fi = gridImage(F, wxMode, t); map.getSource('wxF').updateImage({ url: fi.url, coordinates: fi.coordinates }); map.setLayoutProperty('wxF', 'visibility', 'visible'); }
   else map.setLayoutProperty('wxF', 'visibility', 'none');
-  if (wxMode === 'wave') map.getSource('arrows').setData(arrows(wxMode, t));
-  if (wxMode === 'wind' && FLOW.on) flowField();
+  if (FLOW.on) flowField();
   const r = RAMPS[wxMode]; $('scaleu').textContent = r.unit;
   $('scalebar').style.background = `linear-gradient(90deg,${r.stops.filter(s => s[0] <= r.max).map(([v, c]) => `${css(c)} ${v / r.max * 100}%`).join(',')})`;
   $('scaleticks').innerHTML = ''; r.ticks.forEach(v => { const s = document.createElement('span'); s.style.left = (v / r.max * 100) + '%'; s.textContent = v; $('scaleticks').append(s); });
@@ -306,13 +317,19 @@ function flowInit() {
 }
 function flowResize() { if (!FLOW.el) return; const r = map.getCanvas().getBoundingClientRect(); FLOW.dpr = Math.min(devicePixelRatio || 1, 2);
   FLOW.el.width = Math.round(r.width * FLOW.dpr); FLOW.el.height = Math.round(r.height * FLOW.dpr); FLOW.w = r.width; FLOW.h = r.height; }
-function flowField() { // champ de vent sur une grille d'écran de 16 px (mer seulement)
+// vecteur affiché par les particules : vent (vers où il souffle, en nœuds) ; vagues et houle (sens de propagation, vitesse ∝ période)
+function flowVec(w) { let dir, spd;
+  if (wxMode === 'wind') { dir = w.twd; spd = w.tws; }
+  else if (wxMode === 'wave') { if (w.wave == null) return null; dir = w.waved; spd = w.wavep * 1.2; }
+  else { if (w.swell == null) return null; dir = w.swelld; spd = w.swellp * 1.2; }
+  const d = rad(dir); return [-spd * Math.sin(d), -spd * Math.cos(d)]; }
+function flowField() { // champ sur une grille d'écran de 16 px (mer seulement)
   if (!METEO || !FLOW.el) return; const s = 16, cols = Math.ceil(FLOW.w / s) + 1, rows = Math.ceil(FLOW.h / s) + 1, L = METEO.grids.large;
   const U = new Float32Array(cols * rows), V = new Float32Array(cols * rows), ok = new Uint8Array(cols * rows);
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
     const ll = map.unproject([c * s, r * s]); if (!inGrid(L, ll.lat, ll.lng)) continue;
     const w = sample(ll.lat, ll.lng, T); if (!w || w.wave == null) continue; // pas de vague = terre : pas de particule
-    const k = r * cols + c, d = rad(w.twd); U[k] = -w.tws * Math.sin(d); V[k] = -w.tws * Math.cos(d); ok[k] = 1;
+    const vec = flowVec(w); if (!vec) continue; const k = r * cols + c; U[k] = vec[0]; V[k] = vec[1]; ok[k] = 1;
   }
   FLOW.field = { s, cols, rows, U, V, ok };
 }
@@ -323,8 +340,9 @@ function flowAt(x, y) { const f = FLOW.field; if (!f) return null; const c = x /
 function flowSeed(p) { p.x = Math.random() * FLOW.w; p.y = Math.random() * FLOW.h; p.age = 0; p.max = 40 + Math.random() * 70; return p; }
 function flowFrame() {
   if (!FLOW.on) return; const ctx = FLOW.ctx, d = FLOW.dpr, W = FLOW.el.width, Hh = FLOW.el.height;
-  ctx.globalCompositeOperation = 'destination-in'; ctx.fillStyle = 'rgba(0,0,0,0.92)'; ctx.fillRect(0, 0, W, Hh);
-  ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 1.1 * d; ctx.beginPath();
+  const sea = wxMode !== 'wind';
+  ctx.globalCompositeOperation = 'destination-in'; ctx.fillStyle = `rgba(0,0,0,${sea ? .95 : .92})`; ctx.fillRect(0, 0, W, Hh);
+  ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = sea ? 'rgba(255,255,255,0.75)' : 'rgba(255,255,255,0.85)'; ctx.lineWidth = (sea ? 1.8 : 1.1) * d; ctx.lineCap = 'round'; ctx.beginPath();
   for (const p of FLOW.parts) {
     const v = p.age < p.max ? flowAt(p.x, p.y) : null; if (!v) { flowSeed(p); continue; }
     const nx = p.x + v[0] * 0.09, ny = p.y - v[1] * 0.09; ctx.moveTo(p.x * d, p.y * d); ctx.lineTo(nx * d, ny * d); p.x = nx; p.y = ny; p.age++;
@@ -336,7 +354,7 @@ function flowStart() { if (reduceMotion || !mapReady || !METEO) return; flowInit
   if (!FLOW.on) { FLOW.on = true; FLOW.raf = requestAnimationFrame(flowFrame); } }
 function flowStop() { FLOW.on = false; cancelAnimationFrame(FLOW.raf); if (FLOW.ctx) FLOW.ctx.clearRect(0, 0, FLOW.el.width, FLOW.el.height); }
 map.on('movestart', () => { if (FLOW.on) { flowStop(); FLOW.wasOn = true; } });
-map.on('moveend', () => { if (FLOW.wasOn && wxMode === 'wind') { FLOW.wasOn = false; flowStart(); } });
+map.on('moveend', () => { if (FLOW.wasOn && wxMode !== 'off') { FLOW.wasOn = false; flowStart(); } });
 map.on('resize', () => { flowResize(); if (FLOW.on) flowStart(); });
 
 function setWxMode(m) {
@@ -344,7 +362,7 @@ function setWxMode(m) {
   $('wxbtn').setAttribute('aria-pressed', String(m !== 'off'));
   document.querySelectorAll('#wxseg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.wx === m)));
   drawWx(T); drawWxPanel();
-  if (m === 'wind') flowStart(); else flowStop();
+  if (m !== 'off') flowStart(); else flowStop();
 }
 $('wxbtn').addEventListener('click', () => { const seg = $('wxseg');
   if (wxMode === 'off') { seg.hidden = false; setWxMode('wind'); } else if (!seg.hidden) { seg.hidden = true; setWxMode('off'); } else seg.hidden = false; });
@@ -391,6 +409,7 @@ function drawWxPanel() {
   row('Vent', `${f0.format(w.tws)} nd · ${card(w.twd)} (${Math.round(w.twd)}°)`);
   row('Rafales', `${f0.format(w.gust)} nd`);
   row('Vagues', w.wave != null ? `${f1.format(w.wave)} m · ${f0.format(w.wavep)} s · ${card(w.waved)}` : '—');
+  row('Houle', w.swell != null ? `${f1.format(w.swell)} m · ${f0.format(w.swellp)} s · ${card(w.swelld)}` : '—');
   if (w.beyond) row('Modèle', 'au-delà de 16 jours : dernière prévision prolongée');
 }
 function drawPanel() {

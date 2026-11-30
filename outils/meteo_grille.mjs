@@ -24,7 +24,7 @@ const [cLat, cLon] = process.argv[3] ? [Number(process.argv[2]), Number(process.
 const r4 = v => Math.round(v * 4) / 4, r1 = v => Math.round(v * 10) / 10;
 
 const GRIDS = {
-  large: { lat0: 12, dlat: 1.5, nlat: 17, lon0: -62, dlon: 1.5, nlon: 33, days: 16, waveDays: 11 }, // 12° N → 36° N
+  large: { lat0: 12, dlat: 1.5, nlat: 17, lon0: -62, dlon: 1.5, nlon: 33, days: 14, waveDays: 11 }, // 12° N → 36° N ; 14 j (au-delà, un appel compte double)
   // grille fine : 0,1° (≈ 6 milles), ±1° en latitude et ±1,4° en longitude, au pas horaire sur 3 jours
   fine: { lat0: r1(cLat) - 1, dlat: 0.1, nlat: 21, lon0: r1(cLon) - 1.4, dlon: 0.1, nlon: 29, days: 3, waveDays: 3, hourly: true },
 };
@@ -61,7 +61,7 @@ async function grid(name, g) {
   const wind = await fetchChunked('https://api.open-meteo.com/v1/forecast',
     { ...common, hourly: 'wind_speed_10m,wind_direction_10m,wind_gusts_10m', wind_speed_unit: 'kn', forecast_days: g.days }, lats, lons);
   const wave = await fetchChunked('https://marine-api.open-meteo.com/v1/marine',
-    { ...common, hourly: 'wave_height,wave_direction,wave_period', forecast_days: g.waveDays }, lats, lons);
+    { ...common, hourly: 'wave_height,wave_direction,wave_period,swell_wave_height,swell_wave_direction,swell_wave_period', forecast_days: g.waveDays }, lats, lons);
 
   const t = wind[0].hourly.time, tw = wave[0].hourly.time;
   const n = lats.length, pack = (arr, k, f) => { const o = new Array(arr[0].hourly[k].length * n);
@@ -76,10 +76,19 @@ async function grid(name, g) {
     wh: pack(wave, 'wave_height', v => Math.round(v * 10)),
     whd: pack(wave, 'wave_direction', v => Math.round(v)),
     whp: pack(wave, 'wave_period', v => Math.round(v * 10)),
+    sh: pack(wave, 'swell_wave_height', v => Math.round(v * 10)),
+    shd: pack(wave, 'swell_wave_direction', v => Math.round(v)),
+    shp: pack(wave, 'swell_wave_period', v => Math.round(v * 10)),
   };
 }
 
+// GRILLES=fine ne met à jour que la grille fine (les autres sont reprises du fichier existant)
+const ONLY = (process.env.GRILLES || 'large,fine').split(',');
+const prev = existsSync(OUT) ? JSON.parse(readFileSync(OUT, 'utf8')) : null;
 const data = { generated: new Date().toISOString(), source: 'Open-Meteo (best match, CC-BY 4.0)', grids: {} };
-for (const [k, g] of Object.entries(GRIDS)) data.grids[k] = await grid(k, g);
+for (const [k, g] of Object.entries(GRIDS)) {
+  if (ONLY.includes(k)) data.grids[k] = await grid(k, g);
+  else if (prev?.grids?.[k]) { data.grids[k] = prev.grids[k]; console.log(`${k} : reprise du fichier existant`); }
+}
 writeFileSync(OUT, JSON.stringify(data));
 console.log('écrit', OUT, Math.round(JSON.stringify(data).length / 1024), 'Ko');

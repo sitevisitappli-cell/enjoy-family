@@ -422,10 +422,10 @@ Ces ajouts sont dans la maquette ([maquette/index.html](maquette/index.html) et 
 - **Page :** https://sitevisitappli-cell.github.io/enjoy-family/ (exclue des moteurs de recherche).
 - **Tâche automatique** [.github/workflows/maj.yml](.github/workflows/maj.yml) :
   - toutes les 15 min : balise Garmin, AIS Open Waters, route la plus courte ;
-  - toutes les 6 h : grilles météo ;
+  - météo : grille fine (0,1°, horaire, 3 jours) toutes les 6 h, grille large (1,5°, 14 jours) à 00 h et 12 h UTC, soit environ 7 100 appels par jour pour une limite de 10 000 ;
   - puis enregistrement des fichiers JSON et publication. Chaque étape peut échouer sans bloquer les autres.
 - **Données MarineTraffic :** la page publique ne garde que le point de départ (quai, 14:15 UTC) et la dernière position relue à la main (16:27 UTC). La trace minute par minute reste en local dans `prive/` (exclu de Git), par respect des conditions de MarineTraffic.
-- **Carte :** fond marin Open Waters Seamap (ODbL), météo sous les terres, **vent animé** (particules, comme le suivi de la Route du Rhum ; plus de flèches en mode Vent, flèches gardées pour les vagues), limite jour/nuit, quadrillage, compteur de temps en mer, coordonnées sous le curseur.
+- **Carte :** fond marin Open Waters Seamap (ODbL), météo sous les terres, **vent, vagues et houle animés** (particules comme le suivi de la Route du Rhum ; les vagues et la houle avancent dans leur sens de propagation, à une vitesse liée à leur période ; plus de flèches noires), étiquette sous le curseur avec coordonnées, vent, vagues et houle, limite jour/nuit, quadrillage, compteur de temps en mer, coordonnées sous le curseur.
 - **Météo :** grille fine de 0,1° au pas horaire sur 3 jours autour du bateau, grille large de 1,5° sur 16 jours.
 - **Points à surveiller :**
   - GitHub peut retarder les tâches planifiées de quelques minutes ;
