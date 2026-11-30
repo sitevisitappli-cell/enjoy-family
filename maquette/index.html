@@ -13,7 +13,7 @@
 :root{
   --bg:#faf8f4; --bg2:#f0ece4; --ink:#23262a; --ink2:#5d6168; --ink3:#93959a;
   --hair:#e5dfd4; --gold:#b38b36; --chart:#2f5f73;
-  --side-w:360px; --peek:176px;
+  --side-w:360px; --panel-w:360px; --peek:176px;
   --sat:env(safe-area-inset-top); --sab:env(safe-area-inset-bottom);
   --sal:env(safe-area-inset-left); --sar:env(safe-area-inset-right);
 }
@@ -76,7 +76,7 @@ body.side .next{left:calc((100% - var(--side-w)) / 2)}
 
 /* ---------- Frise temporelle (replay + prévision) ---------- */
 :root{--tl-b:calc(14px + var(--sab))}
-body.sheet{--tl-b:calc(var(--peek) + 10px)}
+body.sheet{--tl-b:calc(var(--sheetvis, var(--peek)) + 10px)}
 .timeline{position:fixed;z-index:4;left:calc(12px + var(--sal));right:calc(12px + var(--sar));bottom:var(--tl-b);
   display:grid;grid-template-columns:auto auto 1fr auto;grid-template-rows:auto auto;column-gap:8px;row-gap:2px;align-items:center;
   background:rgba(250,248,244,.96);border:1px solid var(--hair);border-radius:14px;padding:8px 12px 8px 8px;
@@ -99,12 +99,12 @@ body.side .timeline{right:calc(var(--side-w) + 12px + var(--sar));max-width:820p
 
 /* ---------- Panneau ---------- */
 #panel{position:fixed;z-index:10;background:#f3efe7;display:flex;flex-direction:column;color:#0f2a44}
-body.side #panel{top:0;right:0;bottom:0;width:calc(var(--side-w) + var(--sar));border-left:1px solid #e3ddd1;
+body.side #panel{top:0;right:0;bottom:0;width:calc(var(--panel-w) + var(--sar));border-left:1px solid #e3ddd1;transition:transform .32s cubic-bezier(.2,.8,.2,1);
   overflow-y:auto;padding-right:var(--sar);padding-bottom:var(--sab)}
 body.side .grip{display:none}
 body.sheet #panel{left:0;right:0;bottom:0;height:min(80dvh, calc(100dvh - 90px - var(--sat)));
   border-radius:20px 20px 0 0;box-shadow:0 -8px 30px rgba(15,42,68,.22);overflow:hidden;
-  transform:translateY(calc(100% - var(--peek)));transition:transform .34s cubic-bezier(.2,.8,.2,1);
+  transform:translateY(calc(100% - var(--sheetvis, var(--peek))));transition:transform .34s cubic-bezier(.2,.8,.2,1);
   padding-left:var(--sal);padding-right:var(--sar)}
 body.sheet #panel.open{transform:translateY(0)}
 body.sheet #panel.dragging{transition:none}
@@ -115,6 +115,23 @@ body.side .head{cursor:auto;touch-action:auto}
 .more{flex:1;min-height:0;padding-bottom:10px}
 body.sheet .more{overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch;padding-bottom:calc(20px + var(--sab));transition:opacity .2s}
 body.sheet #panel:not(.open):not(.dragging) .more{opacity:0;pointer-events:none}
+
+/* réduire / rouvrir le panneau */
+body.side.collapsed #panel{transform:translateX(100%)}
+.fold{flex:none;width:32px;height:32px;border-radius:50%;border:0;background:rgba(255,255,255,.16);color:#fff;display:grid;place-items:center;cursor:pointer;touch-action:manipulation;margin-left:2px}
+.fold:hover{background:rgba(255,255,255,.26)}
+.fold svg{width:18px;height:18px;transition:transform .25s}
+body.side .fold svg{transform:rotate(-90deg)}
+body.sheet .fold svg{transform:rotate(0deg)}
+body.sheet.mini .fold svg{transform:rotate(180deg)}
+.reopen{position:fixed;z-index:9;right:calc(12px + var(--sar));top:50%;transform:translateY(-50%);display:none;align-items:center;gap:6px;
+  background:linear-gradient(135deg,#0f2a44,#14507a);color:#fff;border:0;border-radius:12px;padding:10px 12px;font:600 13px Inter,system-ui,sans-serif;
+  box-shadow:0 4px 16px rgba(15,42,68,.3);cursor:pointer}
+.reopen svg{width:16px;height:16px}
+body.side.collapsed .reopen{display:flex}
+.hero-r{display:flex;flex-direction:column;align-items:flex-end;gap:4px;margin-left:auto}
+.seatime{font-size:11.5px;color:rgba(255,255,255,.88);white-space:nowrap}
+.seatime:empty{display:none}
 
 /* bandeau */
 .hero{position:relative;color:#fff;background:linear-gradient(135deg,#0f2a44 0%,#14507a 55%,#0e7c86 100%);padding:18px 18px 14px;overflow:hidden}
@@ -240,13 +257,15 @@ body.sheet .card .v{font-size:20px}
   <div class="tl-track"><input type="range" id="slider" min="0" max="10000" step="1" aria-label="Moment affiché"><i></i></div>
 </div>
 
+<button class="reopen" id="reopen" type="button" aria-label="Afficher les infos"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>Infos</button>
 <aside id="panel" aria-label="Données du bateau">
   <div class="head" id="head">
     <div class="grip"></div>
     <div class="hero">
-      <div class="hero-top">
-        <h1><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M11 2.5v13.2H4.6L11 2.5z"/><path d="M12.6 5.2l6 10.5h-6V5.2z" opacity=".85"/><path d="M2.5 17.2h19l-2.4 3.6H4.9l-2.4-3.6z"/></svg>Enjoy Family</h1>
-        <div class="badge num" id="day"></div>
+      <div class="hero-top" id="herotop">
+        <h1 id="herotitle"><svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M11 2.5v13.2H4.6L11 2.5z"/><path d="M12.6 5.2l6 10.5h-6V5.2z" opacity=".85"/><path d="M2.5 17.2h19l-2.4 3.6H4.9l-2.4-3.6z"/></svg>Enjoy Family</h1>
+        <div class="hero-r"><div class="badge num" id="day"></div><div class="seatime num" id="seatime"></div></div>
+        <button class="fold" id="fold" type="button" aria-label="Réduire le panneau"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg></button>
       </div>
       <div class="dest">→ Le Marin, Martinique</div>
       <div class="livebox"><span class="dot" id="livedot"></span><span class="num" id="last"></span></div>

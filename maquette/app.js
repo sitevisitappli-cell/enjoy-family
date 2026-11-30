@@ -5,6 +5,7 @@
 
 const DEST = { name: 'Le Marin', lat: 14.46815, lon: -60.86818 };
 const TRACK_START = Date.parse('2026-11-30T00:00:00Z');
+const DEPART_T = Date.parse('2026-11-30T14:15:20Z'); // top départ officiel : quai de Quinta do Lorde, 15:15 heure de Paris
 const H = 3600e3, D = 24 * H;
 const $ = id => document.getElementById(id);
 
@@ -133,29 +134,43 @@ const body = document.body, panel = $('panel'), head = $('head');
 const sideMQ = matchMedia('(min-width: 900px), (max-height: 540px)');
 const narrowSide = matchMedia('(max-height: 540px) and (max-width: 1100px)');
 const probe = document.createElement('div'); probe.style.cssText = 'position:fixed;bottom:0;width:0;height:env(safe-area-inset-bottom);visibility:hidden'; body.appendChild(probe);
+// panneau : réduit à droite (ordinateur) ; sur iPhone trois hauteurs : mini (titre seul), normal, déplié
+let collapsed = localStorage.getItem('ef.collapsed') === '1', sheetState = 'peek';
+function sheetPx() { const sab = parseFloat(getComputedStyle(probe).height) || 0, top = head.getBoundingClientRect().top;
+  return { peek: head.offsetHeight + sab, mini: Math.round($('herotop').getBoundingClientRect().bottom - top + 10 + sab) }; }
 function layout() {
   body.classList.toggle('side', sideMQ.matches); body.classList.toggle('sheet', !sideMQ.matches);
-  document.documentElement.style.setProperty('--side-w', narrowSide.matches ? '300px' : '360px');
-  if (!sideMQ.matches) { const sab = parseFloat(getComputedStyle(probe).height) || 0; body.style.setProperty('--peek', (head.offsetHeight + sab) + 'px'); }
+  const pw = narrowSide.matches ? '300px' : '360px', root = document.documentElement.style;
+  root.setProperty('--panel-w', pw); root.setProperty('--side-w', sideMQ.matches && collapsed ? '0px' : pw);
+  body.classList.toggle('collapsed', sideMQ.matches && collapsed);
+  body.classList.toggle('mini', !sideMQ.matches && sheetState === 'mini');
+  if (!sideMQ.matches) { const px = sheetPx(); body.style.setProperty('--peek', px.peek + 'px'); body.style.setProperty('--sheetvis', (sheetState === 'mini' ? px.mini : px.peek) + 'px'); }
   if (window.map?.resize) map.resize();
 }
+function setSheet(st) { sheetState = st; panel.classList.toggle('open', st === 'open'); layout(); }
+function setCollapsed(c) { collapsed = c; localStorage.setItem('ef.collapsed', c ? '1' : '0'); layout(); }
 function pad() {
   const tl = $('timeline').offsetHeight + 24;
-  if (body.classList.contains('side')) return { top: 70, bottom: tl + 20, left: 50, right: panel.offsetWidth + 50 };
-  const peek = parseFloat(getComputedStyle(body).getPropertyValue('--peek')) || 176; return { top: 80, bottom: peek + tl + 10, left: 30, right: 70 };
+  if (body.classList.contains('side')) return { top: 70, bottom: tl + 20, left: 50, right: (collapsed ? 0 : panel.offsetWidth) + 50 };
+  const vis = parseFloat(getComputedStyle(body).getPropertyValue('--sheetvis')) || 176; return { top: 80, bottom: vis + tl + 10, left: 30, right: 70 };
 }
 let drag = null;
-head.addEventListener('pointerdown', e => { if (!body.classList.contains('sheet')) return;
-  const maxT = panel.offsetHeight - (parseFloat(getComputedStyle(body).getPropertyValue('--peek')) || 176);
-  drag = { y0: e.clientY, t0: performance.now(), base: panel.classList.contains('open') ? 0 : maxT, maxT, moved: false, t: 0 };
+head.addEventListener('pointerdown', e => { if (!body.classList.contains('sheet') || e.target.closest('#fold')) return;
+  const px = sheetPx(), H = panel.offsetHeight, pos = { open: 0, peek: H - px.peek, mini: H - px.mini };
+  drag = { y0: e.clientY, t0: performance.now(), base: pos[sheetState], pos, maxT: pos.mini, moved: false, t: pos[sheetState] };
   panel.classList.add('dragging'); head.setPointerCapture(e.pointerId); });
 head.addEventListener('pointermove', e => { if (!drag) return; const dy = e.clientY - drag.y0; if (Math.abs(dy) > 5) drag.moved = true;
   drag.t = Math.min(drag.maxT, Math.max(0, drag.base + dy)); panel.style.transform = `translateY(${drag.t}px)`; });
-const endDrag = e => { if (!drag) return; const v = (e.clientY - drag.y0) / Math.max(1, performance.now() - drag.t0); let open = panel.classList.contains('open');
-  if (!drag.moved) open = !open; else if (Math.abs(v) > .4) open = v < 0; else open = drag.t < drag.maxT / 2;
-  panel.classList.remove('dragging'); panel.style.transform = ''; panel.classList.toggle('open', open); drag = null; };
+const ORDER = ['open', 'peek', 'mini'];
+const endDrag = e => { if (!drag) return; const v = (e.clientY - drag.y0) / Math.max(1, performance.now() - drag.t0), i = ORDER.indexOf(sheetState); let st;
+  if (!drag.moved) st = sheetState === 'peek' ? 'open' : 'peek'; // toucher : normal ↔ déplié, mini → normal
+  else if (v > .4) st = ORDER[Math.min(2, i + 1)]; else if (v < -.4) st = ORDER[Math.max(0, i - 1)];
+  else st = ORDER.reduce((a, b) => Math.abs(drag.pos[b] - drag.t) < Math.abs(drag.pos[a] - drag.t) ? b : a);
+  panel.classList.remove('dragging'); panel.style.transform = ''; drag = null; setSheet(st); };
 head.addEventListener('pointerup', endDrag); head.addEventListener('pointercancel', endDrag);
 document.addEventListener('gesturestart', e => e.preventDefault());
+$('fold').addEventListener('click', e => { e.stopPropagation(); if (body.classList.contains('side')) setCollapsed(true); else setSheet(sheetState === 'mini' ? 'peek' : 'mini'); });
+$('reopen').addEventListener('click', () => setCollapsed(false));
 
 /* ---------- Carte ---------- */
 const map = new maplibregl.Map({ container: 'map', style: 'https://tiles.openwaters.io/seamap/style.json', // carte marine Open Waters (ODbL)
@@ -484,7 +499,7 @@ function drawWxPanel() {
 function drawPanel() {
   const now = NOW, last = S.last, moving = last.sog >= .5;
   $('last').textContent = `Dernier point ${ago(now - last.t)} · ${fdt(last.t)}`;
-  $('day').textContent = S.day ? `Jour ${S.day}` : '';
+  seaTime();
   $('sog').innerHTML = unit(f1.format(last.sog), 'nd');
   $('cog').innerHTML = moving && last.cog != null ? unit(Math.round(last.cog) + '°', card(last.cog)) : '—';
   const left = ROUTE?.courte?.milles; $('left').innerHTML = left != null ? unit(f0.format(left), 'milles') : '—';
@@ -596,8 +611,12 @@ layout(); refresh(true);
 document.fonts?.ready.then(() => layout());
 setInterval(() => refresh(false), 60e3); // positions relues chaque minute
 // voyant : vert si le dernier point a moins de 20 min, jaune moins de 6 h, gris au-delà
+// « Jour N » et temps de mer écoulé depuis le top départ (15:15 heure de Paris)
+function seaTime() { const el = Date.now() - DEPART_T; if (el < 0) { $('day').textContent = ''; $('seatime').textContent = ''; return; }
+  const tm = Math.floor(el / 60e3), d = Math.floor(tm / 1440), hh = Math.floor(tm / 60) % 24, mm = tm % 60;
+  $('day').textContent = `Jour ${d + 1}`; $('seatime').textContent = `${d} j ${String(hh).padStart(2, '0')} h ${String(mm).padStart(2, '0')} min de mer`; }
 function liveDot() { if (!S) return; const age = Date.now() - S.last.t; $('livedot').className = 'dot' + (age < 20 * 60e3 ? ' live' : age < 6 * H ? ' recent' : ''); }
-setInterval(() => { if (S) { $('last').textContent = `Dernier point ${ago(Date.now() - S.last.t)} · ${fdt(S.last.t)}`; liveDot(); } }, 60e3);
+setInterval(() => { if (S) { $('last').textContent = `Dernier point ${ago(Date.now() - S.last.t)} · ${fdt(S.last.t)}`; liveDot(); seaTime(); } }, 30e3);
 // une carte ouverte dans un onglet caché ne se dessine pas : on la redessine quand l'onglet redevient visible
 document.addEventListener('visibilitychange', () => { if (document.hidden) return;
   if (window.map?.resize) { map.resize(); map.triggerRepaint(); }
