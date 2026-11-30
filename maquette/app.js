@@ -151,9 +151,9 @@ const map = new maplibregl.Map({ container: 'map', style: 'https://tiles.openwat
 map.touchZoomRotate.disableRotation();
 map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: 'Météo <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> · AIS <a href="https://openwaters.io/ais/" target="_blank" rel="noopener">Open Waters</a>' }), 'top-left');
 // flèches recalculées à chaque déplacement de la carte ; coordonnées sous le curseur (ordinateur)
-// étiquette sous le curseur : coordonnées, vent, vagues et houle au point, à l'heure affichée sur la frise
+// étiquette sous le curseur : coordonnées, vent et houle au point, à l'heure affichée sur la frise
 function pointInfo(lat, lon) { const lines = [dm({ lat, lon })]; const w = METEO && inGrid(METEO.grids.large, lat, lon) ? sample(lat, lon, T) : null;
-  if (w) { lines.push(`Vent ${f0.format(w.tws)} nd ${card(w.twd)} · rafales ${f0.format(w.gust)} nd`); if (w.wave != null) lines.push(`Vagues ${f1.format(w.wave)} m · ${f0.format(w.wavep)} s · ${card(w.waved)}`);
+  if (w) { lines.push(`Vent ${f0.format(w.tws)} nd ${card(w.twd)} · rafales ${f0.format(w.gust)} nd`);
     if (w.swell != null) lines.push(`Houle ${f1.format(w.swell)} m · ${f0.format(w.swellp)} s · ${card(w.swelld)}`); }
   return lines; }
 map.on('mousemove', e => { const c = $('coords'); if (!c) return; c.textContent = '';
@@ -247,6 +247,7 @@ function overview(anim) { const b = new maplibregl.LngLatBounds(); TRACK.forEach
 
 /* ---------- Calques météo (rendu d'une grille en projection Mercator) ---------- */
 let wxMode = localStorage.getItem('ef.wxmode') || 'off', wxKey = '';
+if (wxMode === 'wave') wxMode = 'swell'; // ancien choix « Vagues » mémorisé
 function gridImage(g, mode, t, hole) {
   const ti = Math.min(Math.max(Math.round((t / 1000 - g.t0) / g.dt), 0), (mode === 'wind' ? g.nt : g.ntw) - 1);
   const ppd = g.dlat <= .1 ? 120 : g.dlat < 1 ? 64 : 16, W = Math.round((g.lon1 - g.lon0) * ppd), yN = merc(g.lat1), yS = merc(g.lat0);
@@ -408,7 +409,6 @@ function drawWxPanel() {
   const row = (k, v) => { const dt = document.createElement('dt'); dt.textContent = k; const dd = document.createElement('dd'); dd.textContent = v; kv.append(dt, dd); };
   row('Vent', `${f0.format(w.tws)} nd · ${card(w.twd)} (${Math.round(w.twd)}°)`);
   row('Rafales', `${f0.format(w.gust)} nd`);
-  row('Vagues', w.wave != null ? `${f1.format(w.wave)} m · ${f0.format(w.wavep)} s · ${card(w.waved)}` : '—');
   row('Houle', w.swell != null ? `${f1.format(w.swell)} m · ${f0.format(w.swellp)} s · ${card(w.swelld)}` : '—');
   if (w.beyond) row('Modèle', 'au-delà de 16 jours : dernière prévision prolongée');
 }
