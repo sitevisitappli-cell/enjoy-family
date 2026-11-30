@@ -1,0 +1,39 @@
+// Relais en lecture seule pour la page de suivi d'Enjoy Family.
+// Le site Garmin MapShare interdit qu'une page web le lise directement (pas d'en-tête CORS) :
+// ce Worker lit le flux de la balise, n'en garde que l'heure, la position, la vitesse et le cap
+// (jamais le nom du titulaire ni l'IMEI), et renvoie le tout en JSON avec l'en-tête CORS.
+// Réponse mise en cache 30 s pour ne pas solliciter Garmin à chaque visite.
+const FEED = 'https://eur-share.explore.garmin.com/Feed/Share/MOFBEF4O2W';
+
+export default {
+  async fetch(req, env, ctx) {
+    if (req.method === 'OPTIONS') return new Response(null, { headers: cors() });
+    const url = new URL(req.url);
+    const asked = url.searchParams.get('since') || '';
+    const since = /^\d{4}-\d\d-\d\dT\d\d:\d\dZ$/.test(asked) ? asked : new Date(Date.now() - 24 * 3600e3).toISOString().slice(0, 16) + 'Z';
+    const key = new Request(`https://relais.local/garmin?since=${since}`);
+    const cache = caches.default;
+    let res = await cache.match(key);
+    if (!res) {
+      const r = await fetch(`${FEED}?d1=${since}`, { headers: { 'User-Agent': 'enjoy-family-relais/1.0' } });
+      if (!r.ok) return json({ error: `garmin ${r.status}` }, 502);
+      const kml = await r.text(), points = [];
+      for (const m of kml.matchAll(/<Placemark>([\s\S]*?)<\/Placemark>/g)) {
+        const b = m[1], when = b.match(/<when>([^<]+)<\/when>/)?.[1];
+        if (!when) continue;
+        const v = n => b.match(new RegExp(`<Data name="${n}">\\s*<value>([^<]*)</value>`))?.[1];
+        if (v('Valid GPS Fix') === 'False') continue;
+        points.push([when, +(+v('Latitude')).toFixed(5), +(+v('Longitude')).toFixed(5),
+          Math.round(parseFloat(v('Velocity')) / 1.852 * 10) / 10, parseFloat(v('Course'))]);
+      }
+      res = json({ points }, 200, 30);
+      ctx.waitUntil(cache.put(key, res.clone()));
+    }
+    return res;
+  },
+};
+
+const cors = () => ({ 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, OPTIONS' });
+const json = (o, status = 200, maxAge = 0) => new Response(JSON.stringify(o), {
+  status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': `public, max-age=${maxAge}`, ...cors() },
+});

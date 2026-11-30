@@ -53,7 +53,9 @@ const css = c => `rgb(${c.map(Math.round).join(',')})`;
 const speedExpr = ['interpolate', ['linear'], ['get', 'sog'], ...RAMPS.speed.stops.flatMap(([v, c]) => [v, css(c)])];
 
 /* ---------- Données ---------- */
-let TRACK = [], ROUTE = null, METEO = null, S = null;
+let TRACK = [], ROUTE = null, METEO = null, S = null, LIVE = [];
+// relais Cloudflare pour lire la balise Garmin depuis la page (le site Garmin l'interdit en direct) ; vide = pas de relais
+const LIVE_GARMIN = '';
 const json = u => fetch(u, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
 async function loadAll() {
   const [trk, ais0, route, meteo, prive] = await Promise.all(['track.json', 'ais.json', 'route.json', 'meteo.json', 'ais_prive.json'].map(json));
@@ -62,6 +64,8 @@ async function loadAll() {
   const pts = [];
   (ais?.points || []).forEach(p => pts.push({ t: Date.parse(p[0]), lat: p[1], lon: p[2], sog: p[3], cog: p[4], src: 'a', via: p[5] || 'marinetraffic' }));
   (trk?.points || []).forEach(p => pts.push({ t: Date.parse(p[0]), lat: p[1], lon: p[2], sog: p[3], cog: p[4], src: 'g' }));
+  pts.sort((a, b) => a.t - b.t);
+  for (const p of LIVE) if (!pts.some(q => Math.abs(q.t - p.t) < 30e3)) pts.push(p); // positions reçues en direct, pas encore dans les fichiers
   pts.sort((a, b) => a.t - b.t);
   TRACK = pts.filter(p => p.t >= TRACK_START);
   ROUTE = route;
@@ -422,16 +426,16 @@ $('wxbtn').addEventListener('click', () => { const seg = $('wxseg');
   if (wxMode === 'off') { seg.hidden = false; setWxMode('wind'); } else if (!seg.hidden) { seg.hidden = true; setWxMode('off'); } else seg.hidden = false; });
 document.querySelectorAll('#wxseg button').forEach(b => b.addEventListener('click', () => setWxMode(b.dataset.wx)));
 
-/* ---------- Frise : replay de la trace et lecture de la prévision ---------- */
+/* ---------- Frise : replay de ce qui a été fait (du départ à maintenant) ---------- */
 let T = Date.now(), NOW = Date.now(), anim = null, nightT = 0;
-// de la sortie du port jusqu'à la fin des prévisions météo (16 jours)
-const tRange = () => { const t0 = TRACK.length ? TRACK[0].t : NOW, end = METEO ? METEO.grids.large.tEnd : NOW + D; return [t0, Math.max(end, NOW + H)]; };
+// de la sortie du port jusqu'à maintenant : pas de prévision dans la frise
+const tRange = () => { const t0 = TRACK.length ? TRACK[0].t : NOW; return [t0, Math.max(Date.now(), t0 + 60e3)]; };
 function posAt(t) { const last = TRACK[TRACK.length - 1]; return t <= last.t ? along(TRACK, t) : null; } // pas de position inventée dans le futur
 function setT(t, force) {
   const [a, b] = tRange(); T = Math.min(Math.max(t, a), b);
   const sl = $('slider'); sl.value = Math.round((T - a) / (b - a) * 10000);
-  document.documentElement.style.setProperty('--now', `${(Math.min(NOW, b) - a) / (b - a) * 100}%`);
-  const p = posAt(T), live = Math.abs(T - NOW) < 2 * 60e3, past = T <= NOW;
+  document.documentElement.style.setProperty('--now', `${(T - a) / (b - a) * 100}%`);
+  const p = posAt(T), live = Date.now() - T < 2 * 60e3, past = true;
   if (live || !p || !past) ghostMk.remove(); else { ghostMk.setLngLat([p.lon, p.lat]).setRotation(p.hdg ?? p.cog ?? 0); if (mapReady && !ghostMk._map) ghostMk.addTo(map); }
   const at = p || S?.last, w = at && sample(at.lat, at.lon, T);
   const lab = $('tllabel'); lab.textContent = '';
@@ -439,19 +443,23 @@ function setT(t, force) {
   const el = T - TRACK[0].t, eh = Math.floor(el / H);
   const sea = el > 0 ? ` · ${Math.floor(eh / 24)} j ${String(eh % 24).padStart(2, '0')} h ${String(Math.floor(el / 60e3) % 60).padStart(2, '0')} min de mer` : '';
   if (mapReady && map.getSource('night') && Math.abs((nightT || 0) - T) > 10 * 60e3) { nightT = T; map.getSource('night').setData(nightPoly(T)); }
-  lab.append(bEl, sea, ` · ${live ? 'maintenant' : past ? 'trace réelle' : 'prévision météo au dernier point'}${p && past && !live ? ` · ${f1.format(p.sog || 0)} nd` : ''}${w ? ` · vent ${f0.format(w.tws)} nd ${card(w.twd)}` : ''}`);
+  lab.append(bEl, sea, ` · ${live ? 'maintenant' : 'trace réelle'}${p && past && !live ? ` · ${f1.format(p.sog || 0)} nd` : ''}${w ? ` · vent ${f0.format(w.tws)} nd ${card(w.twd)}` : ''}`);
   drawWx(T); drawWxPanel();
 }
 $('slider').addEventListener('input', e => { stop(); const [a, b] = tRange(); setT(a + (b - a) * e.target.value / 10000); });
 function stop() { if (anim) cancelAnimationFrame(anim.raf); anim = null; $('play').setAttribute('aria-pressed', 'false'); $('playicon').setAttribute('d', 'M7 5l12 7-12 7z'); }
-function run(from, to, seconds) { stop(); const rate = (to - from) / (seconds * 1000); let prev = performance.now(); setT(from);
+// lecture à la vitesse choisie (1 = temps réel) jusqu'à maintenant
+const speed = () => Number($('speed').value) || 60;
+function run(from) { stop(); let prev = performance.now(); setT(from);
   anim = { raf: 0 }; $('play').setAttribute('aria-pressed', 'true'); $('playicon').setAttribute('d', 'M7 5h3.5v14H7zM13.5 5H17v14h-3.5z');
-  const tick = now => { if (!anim) return; const nt = T + rate * (now - prev); prev = now; if (nt >= to) { setT(to); stop(); return; } setT(nt); anim.raf = requestAnimationFrame(tick); };
+  const tick = now => { if (!anim) return; const nt = T + speed() * (now - prev); prev = now; if (nt >= Date.now()) { setT(Date.now()); stop(); return; } setT(nt); anim.raf = requestAnimationFrame(tick); };
   anim.raf = requestAnimationFrame(tick); }
-$('play').addEventListener('click', () => { if (anim) return stop(); const [, b] = tRange(); run(T >= b - H ? NOW : T, b, 40); });
+$('play').addEventListener('click', () => { if (anim) return stop(); const [a, b] = tRange(); run(b - T < 2 * 60e3 ? a : T); }); // lecture jusqu'à maintenant
+$('speed').addEventListener('change', () => localStorage.setItem('ef.speed', $('speed').value));
+if (localStorage.getItem('ef.speed')) $('speed').value = localStorage.getItem('ef.speed');
 $('replay').addEventListener('click', () => { const [a] = tRange(); const last = TRACK[TRACK.length - 1];
   const pts = TRACK; const b = new maplibregl.LngLatBounds(); pts.forEach(p => b.extend([p.lon, p.lat]));
-  map.fitBounds(b, { padding: pad(), duration: 0, maxZoom: 13 }); run(a, Math.max(last.t, NOW), 12); });
+  map.fitBounds(b, { padding: pad(), duration: 0, maxZoom: 13 }); run(a); });
 
 /* ---------- Panneau ---------- */
 function drawWxPanel() {
@@ -543,6 +551,23 @@ async function refresh(first) {
   if (mapReady) { drawMapData(); if (first) focusBoat(false); }
   if (first) { setT(NOW, true); setWxMode(wxMode); $('wxseg').hidden = wxMode === 'off'; } else if (!anim) setT(T);
 }
+/* ---------- Direct : dès qu'une nouvelle position existe, elle s'affiche (sans attendre la tâche GitHub) ---------- */
+function addLive(p) {
+  if (!p || !isFinite(p.t) || p.t < TRACK_START || TRACK.some(q => Math.abs(q.t - p.t) < 30e3)) return false;
+  LIVE.push(p); TRACK.push(p); TRACK.sort((a, b) => a.t - b.t); return true;
+}
+async function pollLive() {
+  if (!TRACK.length) return; let added = false;
+  try { const v = await fetch('https://ais.openwaters.io/v1/vessels/228336550', { cache: 'no-store' }).then(r => r.ok ? r.json() : null);
+    if (v?.geometry) added = addLive({ t: Date.parse(v.properties.seen), lat: v.geometry.coordinates[1], lon: v.geometry.coordinates[0], sog: v.properties.sog ?? 0, cog: v.properties.cog ?? null, src: 'a', via: 'openwaters' }) || added; } catch {}
+  if (LIVE_GARMIN) try { const g = TRACK.filter(p => p.src === 'g').at(-1), since = new Date((g ? g.t : TRACK_START) + 1000).toISOString().slice(0, 16) + 'Z';
+    const d = await fetch(`${LIVE_GARMIN}?since=${since}`, { cache: 'no-store' }).then(r => r.ok ? r.json() : null);
+    for (const q of d?.points || []) added = addLive({ t: Date.parse(q[0]), lat: q[1], lon: q[2], sog: q[3], cog: q[4], src: 'g' }) || added; } catch {}
+  if (added) { NOW = Date.now(); S = stats(NOW); drawPanel(); layout(); if (mapReady) drawMapData(); if (!anim) setT(Date.now()); }
+}
+// toutes les minutes ; toutes les 20 s autour de l'heure attendue du prochain point de la balise
+(function loopLive() { pollLive().finally(() => { const g = TRACK.filter(p => p.src === 'g').at(-1), iv = (S && S.interval) || 4 * H;
+  const near = g && Math.abs(g.t + iv - Date.now()) < 10 * 60e3; setTimeout(loopLive, near ? 20e3 : 60e3); }); })();
 layout(); refresh(true);
 document.fonts?.ready.then(() => layout());
 setInterval(() => refresh(false), 5 * 60e3);
