@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex,nofollow">
 <meta name="theme-color" content="#faf8f4">
+<script>try{var d=localStorage.getItem('ef.dark');if(d==='1'||(d===null&&matchMedia('(prefers-color-scheme: dark)').matches)){document.documentElement.classList.add('dark');document.querySelector('meta[name=theme-color]').content='#0b131c'}}catch(e){}</script>
 <title>Enjoy Family → Le Marin</title>
 <link rel="stylesheet" href="https://rsms.me/inter/inter.css">
 <link rel="stylesheet" href="https://unpkg.com/maplibre-gl@5.24.1/dist/maplibre-gl.css">
@@ -170,6 +171,7 @@ body.sheet .hero{padding:22px 16px 12px}
 .card .v small{font-size:11.5px;font-weight:650;color:#6b7280;margin-left:1px}
 .card .s{font-size:10.5px;color:#8a8f98;margin-top:3px}
 .compass{width:21px;height:21px;flex:none}
+.card .v.capv{flex-direction:column;align-items:flex-start;gap:3px}
 body.sheet .card .v{font-size:20px}
 
 /* blocs */
@@ -189,6 +191,21 @@ body.sheet .card .v{font-size:20px}
   white-space:nowrap;transform:translate(-50%,-100%);opacity:0;transition:opacity .12s}
 .tip strong{font-weight:700}
 .tip span{opacity:.75;margin-left:6px}
+
+/* horloges, soleil, lune */
+.clocks{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center}
+.clk{border-radius:12px;padding:8px 4px 7px;background:#f6f3ec}
+.clk.onboard{background:linear-gradient(135deg,#0f2a44,#0e7c86);color:#fff}
+.clk .l{font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;font-weight:650;color:#6b7280}
+.clk.onboard .l{color:rgba(255,255,255,.8)}
+.clk .t{font-size:21px;font-weight:750;letter-spacing:-.02em;margin-top:2px;color:#0f2a44}
+.clk.onboard .t{color:#fff}
+.clk .z{font-size:10.5px;color:#8a8f98;margin-top:1px}
+.clk.onboard .z{color:rgba(255,255,255,.75)}
+.sky{display:flex;justify-content:space-between;gap:10px;margin-top:12px;font-size:12.5px;color:#0f2a44}
+.skyi{display:flex;align-items:center;gap:6px}
+.skyi svg{width:18px;height:18px;color:#c9a227;flex:none}
+#moonico svg{width:18px;height:18px;display:block}
 
 .legs{list-style:none;margin:0;padding:0}
 .legs li{position:relative;padding:0 0 12px 28px}
@@ -216,6 +233,38 @@ body.sheet .card .v{font-size:20px}
 .maplibregl-ctrl-top-left{top:var(--sat);left:var(--sal)}
 .maplibregl-ctrl-attrib{font:11px Inter,system-ui,sans-serif}
 .maplibregl-ctrl-attrib.maplibregl-compact{background:rgba(250,248,244,.92)}
+/* ---------- Mode nuit ---------- */
+:root.dark{color-scheme:dark;--bg:#121c27;--bg2:#0b131c;--ink:#e6ebf1;--ink2:#a7b1bd;--ink3:#7d8895;--hair:#2a3747;--gold:#d4a94a}
+.dark .btn,.dark .seg{background:rgba(18,28,39,.94);box-shadow:0 2px 10px rgba(0,0,0,.35)}
+.dark .btn:hover{background:#1b2836}
+.dark .btn[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.dark #nightbtn[aria-pressed="true"]{background:rgba(18,28,39,.94);color:#f2c94c;border-color:#5b4a1c}
+.dark .coords,.dark .next,.dark .scale{background:rgba(18,28,39,.95);box-shadow:0 2px 10px rgba(0,0,0,.35)}
+.dark .next .bg{stroke:#2a3747}
+.dark .next .fg{stroke:var(--gold)}
+.dark .timeline{background:rgba(18,28,39,.96);box-shadow:0 2px 12px rgba(0,0,0,.4)}
+.dark .tl-track input::-webkit-slider-runnable-track{background:linear-gradient(90deg,var(--ink) 0 var(--now),#34465a var(--now) 100%)}
+.dark .tl-track input::-moz-range-track{background:linear-gradient(90deg,var(--ink) 0 var(--now),#34465a var(--now) 100%)}
+.dark #panel{background:#0d1620;color:var(--ink)}
+.dark body.side #panel{border-left-color:#1f2b38}
+.dark body.sheet #panel{box-shadow:0 -8px 30px rgba(0,0,0,.5)}
+.dark .hero{background:linear-gradient(135deg,#0a1a2c 0%,#0f3a5a 55%,#0b5d66 100%)}
+.dark .reopen{background:linear-gradient(135deg,#0a1a2c,#0f3a5a)}
+.dark .card,.dark .sec{background:#16212d;box-shadow:0 1px 2px rgba(0,0,0,.3),0 6px 18px rgba(0,0,0,.25)}
+.dark .card .k,.dark .kv dt,.dark .clk .l{color:#93a0ae}
+.dark .card .v,.dark .kv dd,.dark .h2,.dark .clk .t,.dark .sky,.dark .legs .n{color:var(--ink)}
+.dark .card .v small,.dark .card .s,.dark .clk .z,.dark .legs .d{color:#7f8a97}
+.dark .h2 svg,.dark .kv dt svg{color:#3fc1c9}
+.dark .compass circle{fill:#1f2d3c;stroke:#34465a}
+.dark .compass text,.dark #cogarrow path{fill:#7cc4ff}
+.dark .clk{background:#1d2a38}
+.dark .clk.onboard{background:linear-gradient(135deg,#0f3a5a,#0b6f78)}
+.dark #moonico circle{fill:#33475e}
+.dark .legs li::before{background:#2a3747}
+.dark .tip{background:#24384d}
+.dark .maplibregl-ctrl-attrib,.dark .maplibregl-ctrl-attrib.maplibregl-compact{background:rgba(18,28,39,.92);color:var(--ink2)}
+.dark .maplibregl-ctrl-attrib a{color:var(--ink2)}
+.dark .maplibregl-ctrl-attrib-button{filter:invert(1)}
 </style>
 </head>
 <body>
@@ -227,6 +276,9 @@ body.sheet .card .v{font-size:20px}
   </button>
   <button class="btn" id="overview" type="button" aria-label="Vue de toute la traversée">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></svg>
+  </button>
+  <button class="btn" id="nightbtn" type="button" aria-label="Mode nuit" aria-pressed="false">
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/></svg>
   </button>
   <button class="btn" id="wxbtn" type="button" aria-label="Météo" aria-pressed="false">
     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="M3 8h11a3 3 0 1 0-3-3"/><path d="M3 12h16a3 3 0 1 1-3 3"/><path d="M3 16h7"/></svg>
@@ -279,7 +331,7 @@ body.sheet .card .v{font-size:20px}
     <div class="peek">
       <div class="cards">
         <div class="card" style="--acc:#0e7c86"><div class="k"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M4 17a8 8 0 1 1 16 0"/><path d="M12 17l4.5-5.5"/></svg>Vitesse</div><div class="v num" id="sog"></div></div>
-        <div class="card" style="--acc:#14507a"><div class="k"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2.3 5.2-4.7 1.8 2.3-5.2 4.7-1.8z"/></svg>Cap</div><div class="v num"><svg class="compass" viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="11.5" fill="#eef4f8" stroke="#cdd9e3"/><text x="13" y="6.6" font-size="5.2" text-anchor="middle" fill="#14507a" font-weight="700" font-family="Inter,system-ui,sans-serif">N</text><g id="cogarrow"><path d="M13 7.5 L16 18 L13 16 L10 18 Z" fill="#14507a"/></g></svg><span id="cog"></span></div></div>
+        <div class="card" style="--acc:#14507a"><div class="k"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M15.5 8.5l-2.3 5.2-4.7 1.8 2.3-5.2 4.7-1.8z"/></svg>Cap</div><div class="v num capv"><svg class="compass" viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="11.5" fill="#eef4f8" stroke="#cdd9e3"/><text x="13" y="6.6" font-size="5.2" text-anchor="middle" fill="#14507a" font-weight="700" font-family="Inter,system-ui,sans-serif">N</text><g id="cogarrow"><path d="M13 7.5 L16 18 L13 16 L10 18 Z" fill="#14507a"/></g></svg><span id="cog"></span></div></div>
         <div class="card" style="--acc:#c9a227"><div class="k"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 21V4"/><path d="M5 4h12l-2.5 4L17 12H5"/></svg>Restant</div><div class="v num" id="left"></div><div class="s">route la plus courte</div></div>
       </div>
     </div>
@@ -290,6 +342,19 @@ body.sheet .card .v{font-size:20px}
       <div class="card" style="--acc:#3a8fc0"><div class="k"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>Moy. 24 h</div><div class="v num" id="avg"></div></div>
       <div class="card" style="--acc:#4caf6a"><div class="k"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19c4-1 3-6 7-7s4-5 9-6"/><circle cx="4" cy="19" r="1.6"/></svg>Parcouru</div><div class="v num" id="done"></div></div>
       <div class="card" style="--acc:#d6336c"><div class="k"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Arrivée</div><div class="v num" id="eta" style="font-size:16px"></div><div class="s">moyenne 24 h</div></div>
+    </div>
+
+    <div class="sec" id="clocksec">
+      <div class="h2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>Heures</div>
+      <div class="clocks num">
+        <div class="clk"><div class="l">Paris</div><div class="t" id="clkparis"></div><div class="z" id="zparis"></div></div>
+        <div class="clk onboard"><div class="l">À bord</div><div class="t" id="clkboat"></div><div class="z" id="zboat"></div></div>
+        <div class="clk"><div class="l">Le Marin</div><div class="t" id="clkmarin"></div><div class="z" id="zmarin"></div></div>
+      </div>
+      <div class="sky num">
+        <div class="skyi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M3 18h18"/><path d="M7 18a5 5 0 0 1 10 0"/><path d="M12 7v3M5.6 10.6l1.6 1.6M18.4 10.6l-1.6 1.6"/></svg><span id="suntimes"></span></div>
+        <div class="skyi"><span id="moonico"></span><span id="moontxt"></span></div>
+      </div>
     </div>
 
     <div class="sec">

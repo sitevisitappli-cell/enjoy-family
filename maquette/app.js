@@ -194,6 +194,49 @@ map.on('click', e => { if (matchMedia('(hover: hover)').matches) return; if (map
   const el = document.createElement('div'); el.className = 'pop'; pointInfo(e.lngLat.lat, e.lngLat.lng).forEach((t, i) => { const d = document.createElement(i ? 'div' : 'b'); d.textContent = t; el.append(d); });
   infoPop.setLngLat(e.lngLat).setDOMContent(el).addTo(map); });
 window.map = map;
+/* ---------- Mode nuit : carte marine assombrie (luminosité inversée, teinte gardée), interface en sombre ---------- */
+const NIGHT_OWN = { grat5: { 'line-color': '#c9d4df' }, grat1: { 'line-color': '#c9d4df' }, 'rshort-case': { 'line-color': '#0e1824' }, rshort: { 'line-color': '#e0b552' },
+  night: { 'fill-color': '#000', 'fill-opacity': .22 }, wxL: { 'raster-opacity': .7 }, wxF: { 'raster-opacity': .7 } };
+const NAMED = { white: [255, 255, 255, 1], black: [0, 0, 0, 1] };
+function parseCol(v) { v = v.trim().toLowerCase(); if (NAMED[v]) return NAMED[v];
+  let m = v.match(/^#([0-9a-f]{3,8})$/); if (m) { let h = m[1]; if (h.length <= 4) h = [...h].map(c => c + c).join(''); if (h.length !== 6 && h.length !== 8) return null;
+    return [0, 2, 4].map(i => parseInt(h.slice(i, i + 2), 16)).concat(h.length === 8 ? parseInt(h.slice(6), 16) / 255 : 1); }
+  m = v.match(/^rgba?\(([^)]+)\)$/); if (m) { const a = m[1].split(/[\s,\/]+/).filter(Boolean).map(Number); return a.length >= 3 && a.every(x => !isNaN(x)) ? [a[0], a[1], a[2], a[3] ?? 1] : null; }
+  m = v.match(/^hsla?\(([^)]+)\)$/); if (m) { const a = m[1].replace(/%/g, '').split(/[\s,\/]+/).filter(Boolean).map(Number); if (a.length < 3) return null;
+    const [h, sa, l] = [a[0] / 360, a[1] / 100, a[2] / 100], q = l < .5 ? l * (1 + sa) : l + sa - l * sa, p = 2 * l - q;
+    const f = t => { t = (t + 1) % 1; return 255 * (t < 1 / 6 ? p + (q - p) * 6 * t : t < .5 ? q : t < 2 / 3 ? p + (q - p) * (2 / 3 - t) * 6 : p); };
+    return [f(h + 1 / 3), f(h), f(h - 1 / 3), a[3] ?? 1]; }
+  return null; }
+function nightCol(v) { const c = parseCol(v); if (!c) return v;
+  const [r, g, b] = c.slice(0, 3).map(x => x / 255), mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
+  let h = 0, sa = d ? d / (1 - Math.abs(2 * l - 1)) : 0;
+  if (d) h = mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  const L = .07 + (1 - l) * .78; sa *= .75; // le clair devient sombre et inversement ; couleurs un peu adoucies
+  const C = (1 - Math.abs(2 * L - 1)) * sa, X = C * (1 - Math.abs(h % 2 - 1)), m0 = L - C / 2;
+  const [R, G, B] = [[C, X, 0], [X, C, 0], [0, C, X], [0, X, C], [X, 0, C], [C, 0, X]][Math.floor(h) % 6];
+  return `rgba(${Math.round((R + m0) * 255)},${Math.round((G + m0) * 255)},${Math.round((B + m0) * 255)},${+c[3].toFixed(3)})`; }
+const walkCol = v => typeof v === 'string' ? nightCol(v) : Array.isArray(v) ? v.map(walkCol) : v && typeof v === 'object' ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, walkCol(x)])) : v;
+let nightBase = null, nightShown = false;
+function applyNight() {
+  let lys; try { lys = map.getStyle()?.layers; } catch { } if (!lys?.length) return; // style pas encore chargé
+  const dark = document.documentElement.classList.contains('dark');
+  if (!nightBase) nightBase = lys.filter(l => !(l.id in NIGHT_OWN) && l.paint && !/^(est|track|tpts|arrows|rshort|grat|night|wx)/.test(l.id))
+    .map(l => [l.id, Object.entries(l.paint).filter(([k]) => /color/.test(k) && !/shadow|accent/.test(k)).map(([k, v]) => [k, v, walkCol(v)])]).filter(x => x[1].length);
+  if (dark === nightShown) return; nightShown = dark;
+  for (const [id, props] of nightBase) for (const [k, day, nit] of props) { try { map.setPaintProperty(id, k, dark ? nit : day); } catch { } }
+  for (const [id, props] of Object.entries(NIGHT_OWN)) if (map.getLayer(id)) for (const k in props) {
+    const day = NIGHT_DAY[id + k] ??= map.getPaintProperty(id, k); map.setPaintProperty(id, k, dark ? props[k] : day); }
+}
+const NIGHT_DAY = {};
+function setDark(d, save) {
+  document.documentElement.classList.toggle('dark', d); if (save) localStorage.setItem('ef.dark', d ? '1' : '0');
+  $('nightbtn').setAttribute('aria-pressed', d); document.querySelector('meta[name=theme-color]').content = d ? '#0b131c' : '#faf8f4';
+  applyNight();
+}
+$('nightbtn').addEventListener('click', () => setDark(!document.documentElement.classList.contains('dark'), true));
+$('nightbtn').setAttribute('aria-pressed', document.documentElement.classList.contains('dark'));
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', e => { if (localStorage.getItem('ef.dark') === null) setDark(e.matches, false); });
+map.on('style.load', applyNight);
 
 function icon(name, draw, size = 40) { const c = document.createElement('canvas'); c.width = c.height = size; const x = c.getContext('2d'); draw(x, size);
   map.addImage(name, x.getImageData(0, 0, size, size), { pixelRatio: 2 }); }
@@ -259,6 +302,7 @@ map.on('load', () => {
   map.on('mouseenter', 'tpts-hit', () => map.getCanvas().style.cursor = 'pointer');
   map.on('mouseleave', 'tpts-hit', () => map.getCanvas().style.cursor = '');
   destMk.addTo(map); boatMk.addTo(map);
+  if (nightShown) { nightShown = false; applyNight(); } else applyNight();
   mapReady = true; if (S) { drawMapData(); drawEstimate(); focusBoat(false); setT(T, true); if (wxMode !== 'off') flowStart(); }
 });
 
@@ -499,7 +543,7 @@ function drawWxPanel() {
 function drawPanel() {
   const now = NOW, last = S.last, moving = last.sog >= .5;
   $('last').textContent = `Dernier point ${ago(now - last.t)} · ${fdt(last.t)}`;
-  seaTime();
+  seaTime(); drawClocks();
   $('sog').innerHTML = unit(f1.format(last.sog), 'nd');
   $('cog').innerHTML = moving && last.cog != null ? unit(Math.round(last.cog) + '°', card(last.cog)) : '—';
   const left = ROUTE?.courte?.milles; $('left').innerHTML = left != null ? unit(f0.format(left), 'milles') : '—';
@@ -551,12 +595,12 @@ function drawChart(pts) {
   svg.setAttribute('aria-label', `Vitesse de ${f1.format(Math.min(...pts.map(p => p.sog)))} à ${f1.format(Math.max(...pts.map(p => p.sog)))} nœuds`);
   const short = t1 - t0 < 36 * H, tf = t => short ? fHM.format(t) : fD.format(t);
   let g = '';
-  for (let v = 0; v <= vmax; v += 4) { g += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="#e5dfd4"/><text x="${m.l - 6}" y="${Y(v) + 3.5}" text-anchor="end" font-size="10" fill="#93959a">${v}</text>`; }
-  [t0, t0 + (t1 - t0) / 2, t1].forEach((t, i) => { g += `<text x="${X(t)}" y="${Hh - 4}" text-anchor="${['start', 'middle', 'end'][i]}" font-size="10" fill="#93959a">${tf(t)}</text>`; });
+  for (let v = 0; v <= vmax; v += 4) { g += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}" style="stroke:var(--hair)"/><text x="${m.l - 6}" y="${Y(v) + 3.5}" text-anchor="end" font-size="10" style="fill:var(--ink3)">${v}</text>`; }
+  [t0, t0 + (t1 - t0) / 2, t1].forEach((t, i) => { g += `<text x="${X(t)}" y="${Hh - 4}" text-anchor="${['start', 'middle', 'end'][i]}" font-size="10" style="fill:var(--ink3)">${tf(t)}</text>`; });
   for (let i = 1; i < pts.length; i++) g += `<line x1="${X(pts[i - 1].t).toFixed(1)}" y1="${Y(pts[i - 1].sog).toFixed(1)}" x2="${X(pts[i].t).toFixed(1)}" y2="${Y(pts[i].sog).toFixed(1)}" stroke="${css(rampColor(RAMPS.speed, pts[i].sog))}" stroke-width="2.5" stroke-linecap="round"/>`;
   const lp = pts[pts.length - 1];
-  g += `<circle cx="${X(lp.t)}" cy="${Y(lp.sog)}" r="4" fill="${css(rampColor(RAMPS.speed, lp.sog))}" stroke="#faf8f4" stroke-width="2"/><text x="${X(lp.t) + 8}" y="${Y(lp.sog) + 4}" font-size="11" font-weight="600" fill="#23262a">${f1.format(lp.sog)}</text>`;
-  g += `<line id="xh" y1="${m.t}" y2="${Hh - m.b}" stroke="#23262a" opacity="0"/><circle id="xd" r="4" fill="#23262a" stroke="#faf8f4" stroke-width="2" opacity="0"/><rect id="hit" x="${m.l}" y="0" width="${W - m.l - m.r}" height="${Hh}" fill="transparent"/>`;
+  g += `<circle cx="${X(lp.t)}" cy="${Y(lp.sog)}" r="4" fill="${css(rampColor(RAMPS.speed, lp.sog))}" style="stroke:var(--bg)" stroke-width="2"/><text x="${X(lp.t) + 8}" y="${Y(lp.sog) + 4}" font-size="11" font-weight="600" style="fill:var(--ink)">${f1.format(lp.sog)}</text>`;
+  g += `<line id="xh" y1="${m.t}" y2="${Hh - m.b}" style="stroke:var(--ink)" opacity="0"/><circle id="xd" r="4" style="fill:var(--ink);stroke:var(--bg)" stroke-width="2" opacity="0"/><rect id="hit" x="${m.l}" y="0" width="${W - m.l - m.r}" height="${Hh}" fill="transparent"/>`;
   svg.innerHTML = g; box.prepend(svg);
   const xh = svg.querySelector('#xh'), xd = svg.querySelector('#xd'), hit = svg.querySelector('#hit');
   const show = e => { const r = svg.getBoundingClientRect(), x = (e.clientX - r.left) * W / r.width; let k = 0, bd = 1e9;
@@ -615,8 +659,39 @@ setInterval(() => refresh(false), 60e3); // positions relues chaque minute
 function seaTime() { const el = Date.now() - DEPART_T; if (el < 0) { $('day').textContent = ''; $('seatime').textContent = ''; return; }
   const tm = Math.floor(el / 60e3), d = Math.floor(tm / 1440), hh = Math.floor(tm / 60) % 24, mm = tm % 60;
   $('day').textContent = `Jour ${d + 1}`; $('seatime').textContent = `${d} j ${String(hh).padStart(2, '0')} h ${String(mm).padStart(2, '0')} min de mer`; }
+/* ---------- Heures : Paris, à bord (fuseau nautique), Le Marin ; soleil et lune au bateau ---------- */
+const fTZ = tz => new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', timeZone: tz });
+const fParis = fTZ('Europe/Paris'), fMarin = fTZ('America/Martinique'), fUTC = fTZ('UTC');
+const tzLabel = (tz, t) => (new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'shortOffset' }).formatToParts(t).find(x => x.type === 'timeZoneName')?.value || 'GMT').replace('GMT', 'UTC').replace('-', '−');
+// lever / coucher du soleil (méthode NOAA, précision ~1 min) pour le jour qui contient `noon` (ms UTC)
+function sunTimes(noon, lat, lon) {
+  const R = Math.PI / 180, J1970 = 2440588, J2000 = 2451545, e = R * 23.4397, J0 = 0.0009;
+  const d = noon / 864e5 - .5 + J1970 - J2000, lw = R * -lon, phi = R * lat;
+  const n = Math.round(d - J0 - lw / (2 * Math.PI)), ds = J0 + lw / (2 * Math.PI) + n;
+  const M = R * (357.5291 + .98560028 * ds), L = M + R * (1.9148 * Math.sin(M) + .02 * Math.sin(2 * M) + .0003 * Math.sin(3 * M)) + R * 102.9372 + Math.PI;
+  const dec = Math.asin(Math.sin(e) * Math.sin(L)), Jnoon = J2000 + ds + .0053 * Math.sin(M) - .0069 * Math.sin(2 * L);
+  const cosw = (Math.sin(-.833 * R) - Math.sin(phi) * Math.sin(dec)) / (Math.cos(phi) * Math.cos(dec)); if (Math.abs(cosw) > 1) return null;
+  const w = Math.acos(cosw), Jset = J2000 + (J0 + (w + lw) / (2 * Math.PI) + n) + .0053 * Math.sin(M) - .0069 * Math.sin(2 * L);
+  const toMs = j => (j + .5 - J1970) * 864e5; return { rise: toMs(Jnoon - (Jset - Jnoon)), set: toMs(Jset) };
+}
+// âge de la lune (0 = nouvelle lune, 0,5 = pleine lune), mois synodique moyen
+const moonAge = t => ((((t / 864e5 + 2440587.5) - 2451550.26) / 29.530588853) % 1 + 1) % 1;
+const MOON = [[.0339, 'Nouvelle lune'], [.216, 'Premier croissant'], [.284, 'Premier quartier'], [.466, 'Gibbeuse croissante'], [.534, 'Pleine lune'], [.716, 'Gibbeuse décroissante'], [.784, 'Dernier quartier'], [.9661, 'Dernier croissant'], [1, 'Nouvelle lune']];
+const moonName = a => MOON.find(([x]) => a < x)[1];
+function moonSvg(a) { const k = Math.cos(2 * Math.PI * a), waxing = a < .5, gib = k < 0, rx = (Math.abs(k) * 10).toFixed(2);
+  const so = waxing ? 1 : 0, st = waxing ? (gib ? 1 : 0) : (gib ? 0 : 1);
+  return `<svg viewBox="-12 -12 24 24" aria-hidden="true"><circle r="10" fill="#22334a"/><path d="M0,-10 A10,10 0 0 ${so} 0,10 A${rx},10 0 0 ${st} 0,-10Z" fill="#f2e6b8"/></svg>`; }
+function drawClocks() {
+  if (!S) return; const now = Date.now(), p = estimate(now) || S.last, off = Math.round(p.lon / 15); // fuseau nautique : 1 h par 15° de longitude
+  $('clkparis').textContent = fParis.format(now); $('zparis').textContent = tzLabel('Europe/Paris', now);
+  $('clkboat').textContent = fUTC.format(now + off * H); $('zboat').textContent = `UTC${off >= 0 ? '+' : '−'}${Math.abs(off)}`;
+  $('clkmarin').textContent = fMarin.format(now); $('zmarin').textContent = tzLabel('America/Martinique', now);
+  const b = new Date(now + off * H), noon = Date.UTC(b.getUTCFullYear(), b.getUTCMonth(), b.getUTCDate(), 12) - off * H, sn = sunTimes(noon, p.lat, p.lon);
+  $('suntimes').textContent = sn ? `Lever ${fUTC.format(sn.rise + off * H)} · coucher ${fUTC.format(sn.set + off * H)} (à bord)` : '—';
+  const a = moonAge(now); $('moonico').innerHTML = moonSvg(a); $('moontxt').textContent = `${moonName(a)} · ${Math.round((1 - Math.cos(2 * Math.PI * a)) / 2 * 100)} %`;
+}
 function liveDot() { if (!S) return; const age = Date.now() - S.last.t; $('livedot').className = 'dot' + (age < 20 * 60e3 ? ' live' : age < 6 * H ? ' recent' : ''); }
-setInterval(() => { if (S) { $('last').textContent = `Dernier point ${ago(Date.now() - S.last.t)} · ${fdt(S.last.t)}`; liveDot(); seaTime(); } }, 30e3);
+setInterval(() => { if (S) { $('last').textContent = `Dernier point ${ago(Date.now() - S.last.t)} · ${fdt(S.last.t)}`; liveDot(); seaTime(); drawClocks(); } }, 30e3);
 // une carte ouverte dans un onglet caché ne se dessine pas : on la redessine quand l'onglet redevient visible
 document.addEventListener('visibilitychange', () => { if (document.hidden) return;
   if (window.map?.resize) { map.resize(); map.triggerRepaint(); }
