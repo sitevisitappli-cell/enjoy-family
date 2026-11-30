@@ -62,7 +62,7 @@ const json = u => fetch(`${u}?t=${Date.now()}`, { cache: 'no-store' }).then(r =>
 let meteoAt = 0;
 async function loadAll() {
   const wantMeteo = !METEO || Date.now() - meteoAt > 30 * 60e3;
-  const [trk, ais0, route, meteo, prive] = await Promise.all(['track.json', 'ais.json', 'route.json', wantMeteo ? 'meteo.json' : null, 'ais_prive.json'].map(f => f ? json(f) : null));
+  const [trk, ais0, route, meteo, prive] = await Promise.all(['track.json', 'ais.json', 'route.json', wantMeteo ? 'meteo.json' : null, /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 'ais_prive.json' : null].map(f => f ? json(f) : null));
   if (meteo) meteoAt = Date.now();
   // ais_prive.json (trace MarineTraffic complète) n'existe que sur l'ordinateur local : jamais publié
   const ais = { points: [...(ais0?.points || []), ...(prive?.points || [])].filter((p, i, a) => a.findIndex(q => q[0] === p[0]) === i) };
