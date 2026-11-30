@@ -289,10 +289,11 @@ setInterval(drawEstimate, 5000);
 // décompte jusqu'à la prochaine mise à jour de position (prochain point attendu de la balise, intervalle mesuré, 4 h par défaut)
 function tickNext() {
   const box = $('next'), g = TRACK.filter(p => p.src === 'g'); if (!g.length) { box.hidden = true; return; }
-  const iv = (S && S.interval) || 4 * H, next = g[g.length - 1].t + iv, rem = next - Date.now(), frac = Math.min(1, Math.max(0, 1 - rem / iv));
+  // +30 s : le point met une demi-minute à arriver chez Garmin ; minutes arrondies au-dessus : jamais « 0 h 00 »
+  const iv = (S && S.interval) || 4 * H, next = g[g.length - 1].t + iv + 30e3, rem = next - Date.now(), frac = Math.min(1, Math.max(0, 1 - rem / iv));
   box.hidden = false; $('nextring').style.strokeDashoffset = (50.27 * (1 - frac)).toFixed(2);
   const t = $('nexttxt'); t.textContent = '';
-  if (rem > 0) { const hh = Math.floor(rem / H), mm = Math.floor(rem / 60e3) % 60, ss = Math.floor(rem / 1000) % 60, b = document.createElement('b');
+  if (rem > 0) { const totm = Math.ceil(rem / 60e3), hh = Math.floor(totm / 60), mm = totm % 60, b = document.createElement('b');
     const small = body.classList.contains('sheet');
     b.textContent = small ? `${hh} h ${String(mm).padStart(2, '0')}` : `${hh} h ${String(mm).padStart(2, '0')} min`; // sans les secondes
     t.append(small ? 'Mise à jour dans ' : 'Mise à jour de la position dans ', b); }
