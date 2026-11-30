@@ -82,3 +82,9 @@ jobs:
           path: maquette
       - id: deploy
         uses: actions/deploy-pages@v4
+        continue-on-error: true
+      # GitHub échoue parfois de façon passagère (« artefact introuvable ») : on réessaie une fois
+      - if: steps.deploy.outcome == 'failure'
+        run: sleep 30
+      - if: steps.deploy.outcome == 'failure'
+        uses: actions/deploy-pages@v4
