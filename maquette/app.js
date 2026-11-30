@@ -310,6 +310,12 @@ function drawWx(t) {
 }
 /* ---------- Vent animé : particules qui suivent le vent (mode Vent) ---------- */
 const FLOW = { el: null, ctx: null, parts: [], field: null, raf: 0, on: false, dpr: 1 };
+// côtes (Natural Earth) pour empêcher les particules de passer sur les terres
+let LANDP = null; json('land.json').then(d => { if (d) LANDP = d.polygons.map(r => { const xs = r.map(c => c[0]), ys = r.map(c => c[1]);
+  return { r, w: Math.min(...xs), e: Math.max(...xs), s: Math.min(...ys), n: Math.max(...ys) }; }); });
+function onLand(lat, lon) { if (!LANDP) return false; for (const P of LANDP) { if (lon < P.w || lon > P.e || lat < P.s || lat > P.n) continue;
+  let ins = false; const r = P.r; for (let i = 0, j = r.length - 1; i < r.length; j = i++) { const [xi, yi] = r[i], [xj, yj] = r[j];
+    if ((yi > lat) !== (yj > lat) && lon < (xj - xi) * (lat - yi) / (yj - yi) + xi) ins = !ins; } if (ins) return true; } return false; }
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
 function flowInit() {
   if (FLOW.el) return; const el = document.createElement('canvas'); el.className = 'flow';
@@ -329,7 +335,7 @@ function flowField() { // champ sur une grille d'écran de 16 px (mer seulement)
   const U = new Float32Array(cols * rows), V = new Float32Array(cols * rows), ok = new Uint8Array(cols * rows);
   for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
     const ll = map.unproject([c * s, r * s]); if (!inGrid(L, ll.lat, ll.lng)) continue;
-    const w = sample(ll.lat, ll.lng, T); if (!w || w.wave == null) continue; // pas de vague = terre : pas de particule
+    if (onLand(ll.lat, ll.lng)) continue; const w = sample(ll.lat, ll.lng, T); if (!w || w.wave == null) continue; // terre : pas de particule
     const vec = flowVec(w); if (!vec) continue; const k = r * cols + c; U[k] = vec[0]; V[k] = vec[1]; ok[k] = 1;
   }
   FLOW.field = { s, cols, rows, U, V, ok };
