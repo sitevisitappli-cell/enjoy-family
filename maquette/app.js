@@ -579,6 +579,14 @@ async function pollLive() {
 // toutes les minutes ; toutes les 20 s autour de l'heure attendue du prochain point de la balise
 (function loopLive() { pollLive().finally(() => { const g = TRACK.filter(p => p.src === 'g').at(-1), iv = (S && S.interval) || 4 * H;
   const near = g && Math.abs(g.t + iv - Date.now()) < 10 * 60e3; setTimeout(loopLive, near ? 20e3 : 60e3); }); })();
+// mise à jour automatique : si une nouvelle version a été publiée, la page se recharge d'elle-même
+// (le navigateur garderait sinon l'ancienne jusqu'à 10 min, ce que GitHub Pages impose)
+async function checkVersion() {
+  if (!window.BUILD || window.BUILD === 'dev') return;
+  try { const v = (await fetch(`version.txt?t=${Date.now()}`, { cache: 'no-store' }).then(r => r.ok ? r.text() : '')).trim();
+    if (v && v !== window.BUILD && !anim) { await fetch(location.pathname, { cache: 'reload' }); location.reload(); } } catch {}
+}
+checkVersion(); setInterval(checkVersion, 5 * 60e3);
 layout(); refresh(true);
 document.fonts?.ready.then(() => layout());
 setInterval(() => refresh(false), 5 * 60e3);
