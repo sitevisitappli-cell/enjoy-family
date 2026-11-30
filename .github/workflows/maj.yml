@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths-ignore: ["maquette/*.json"]
+    # tout envoi publie, y compris une simple mise à jour de position (les envois de la tâche elle-même ne relancent rien)
 
 permissions:
   contents: write
