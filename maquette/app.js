@@ -183,7 +183,8 @@ const boatMk = new maplibregl.Marker({ element: boatEl, rotationAlignment: 'map'
 const ghostEl = document.createElement('div'); ghostEl.className = 'boat ghost'; ghostEl.innerHTML = boatSvg(true, '#faf8f4');
 const ghostMk = new maplibregl.Marker({ element: ghostEl, rotationAlignment: 'map' }).setLngLat([-16.74, 32.67]);
 const estEl = document.createElement('div'); estEl.className = 'boat est';
-estEl.innerHTML = '<svg viewBox="-17 -17 34 34"><path d="M0-13 L8 10 L0 5 L-8 10 Z" fill="rgba(179,139,54,.35)" stroke="#b38b36" stroke-width="1.8" stroke-dasharray="3 2" stroke-linejoin="round"/></svg>';
+const EST_COLOR = '#d6336c'; // framboise : distinct du bateau réel et de la route (dorés)
+estEl.innerHTML = `<svg viewBox="-17 -17 34 34"><path d="M0-13 L8 10 L0 5 L-8 10 Z" fill="${EST_COLOR}" fill-opacity=".92" stroke="#fff" stroke-width="1.8" stroke-linejoin="round"/></svg>`;
 const estMk = new maplibregl.Marker({ element: estEl, rotationAlignment: 'map' }).setLngLat([-16.74, 32.67]);
 const mkLabel = (cls, name) => { const el = document.createElement('div'); el.className = cls; el.innerHTML = '<i></i><span></span>'; el.querySelector('span').textContent = name; return el; };
 const destMk = new maplibregl.Marker({ element: mkLabel('destm', DEST.name), anchor: 'left', offset: [-6, 0] }).setLngLat([DEST.lon, DEST.lat]);
@@ -208,7 +209,8 @@ map.on('load', () => {
     map.addLayer({ id: g, type: 'raster', source: g, paint: { 'raster-opacity': 0.55, 'raster-resampling': 'linear', 'raster-fade-duration': 0 }, layout: { visibility: 'none' } }, underLand);
   }
   ['arrows', 'rshort', 'track', 'tpts', 'est'].forEach(id => map.addSource(id, { type: 'geojson', data: EMPTY }));
-  map.addLayer({ id: 'est', type: 'line', source: 'est', paint: { 'line-color': '#b38b36', 'line-width': 2, 'line-dasharray': [1, 1.5], 'line-opacity': .9 } });
+  map.addLayer({ id: 'est-case', type: 'line', source: 'est', paint: { 'line-color': '#fff', 'line-width': 4, 'line-opacity': .8 }, layout: { 'line-cap': 'round' } });
+  map.addLayer({ id: 'est', type: 'line', source: 'est', paint: { 'line-color': EST_COLOR, 'line-width': 2.2, 'line-dasharray': [1.2, 1.4] }, layout: { 'line-cap': 'round' } });
   // quadrillage (5° de loin, 1° de près) et zone de nuit
   map.addSource('grat', { type: 'geojson', data: graticule() }); map.addSource('night', { type: 'geojson', data: EMPTY });
   map.addLayer({ id: 'night', type: 'fill', source: 'night', paint: { 'fill-color': '#0b1e3a', 'fill-opacity': .16 } });
@@ -268,7 +270,8 @@ function drawEstimate() {
   estMk.setLngLat([e.lon, e.lat]).setRotation(e.cog); if (!estMk._map) estMk.addTo(map);
   map.getSource('est')?.setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: [[S.last.lon, S.last.lat], [e.lon, e.lat]] } });
   $('estrow').hidden = $('estval').hidden = false;
-  $('estval').textContent = `${dm(e)} · ${f1.format(e.sog)} nd au ${Math.round(e.cog)}° depuis ${fHM.format(e.from)}`;
+  $('estval').textContent = ''; const key = document.createElement('i'); key.style.cssText = `background:${EST_COLOR};width:9px;height:9px;border-radius:50%`;
+  $('estval').append(key, `${dm(e)} · ${f1.format(e.sog)} nd au ${Math.round(e.cog)}° depuis ${fHM.format(e.from)}`);
   return e;
 }
 setInterval(drawEstimate, 5000);
