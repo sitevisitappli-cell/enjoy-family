@@ -24,7 +24,7 @@ const [cLat, cLon] = process.argv[3] ? [Number(process.argv[2]), Number(process.
 const r4 = v => Math.round(v * 4) / 4, r1 = v => Math.round(v * 10) / 10;
 
 const GRIDS = {
-  large: { lat0: 12, dlat: 1.5, nlat: 15, lon0: -62, dlon: 1.5, nlon: 33, days: 16, waveDays: 11 },
+  large: { lat0: 12, dlat: 1.5, nlat: 17, lon0: -62, dlon: 1.5, nlon: 33, days: 16, waveDays: 11 }, // 12° N → 36° N
   // grille fine : 0,1° (≈ 6 milles), ±1° en latitude et ±1,4° en longitude, au pas horaire sur 3 jours
   fine: { lat0: r1(cLat) - 1, dlat: 0.1, nlat: 21, lon0: r1(cLon) - 1.4, dlon: 0.1, nlon: 29, days: 3, waveDays: 3, hourly: true },
 };
@@ -35,7 +35,12 @@ async function fetchChunked(base, params, lats, lons, size = 150) {
     const q = new URLSearchParams({ ...params, latitude: lats.slice(i, i + size).join(','), longitude: lons.slice(i, i + size).join(',') });
     let r;
     for (let essai = 0; ; essai++) {
-      r = await fetch(`${base}?${q}`);
+      try { r = await fetch(`${base}?${q}`); }
+      catch (e) { // coupure réseau passagère : on réessaie
+        if (essai > 5) throw e;
+        console.log(`  réseau indisponible (${e.cause?.code || e.message}), nouvelle tentative dans 20 s…`);
+        await new Promise(ok => setTimeout(ok, 20000)); continue;
+      }
       if (r.status !== 429 || essai > 6) break;
       console.log('  limite par minute atteinte, pause 62 s…');
       await new Promise(ok => setTimeout(ok, 62000));

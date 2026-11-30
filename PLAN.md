@@ -412,3 +412,22 @@ Ces ajouts sont dans la maquette ([maquette/index.html](maquette/index.html) et 
 | `maquette/meteo.json` | Grilles vent et vagues | [outils/meteo_grille.mjs](outils/meteo_grille.mjs) |
 | `maquette/route.json` | Route la plus courte | [outils/route_courte.mjs](outils/route_courte.mjs) |
 | `maquette/land.json` | Côtes de la zone (Natural Earth, domaine public) | extraction unique |
+
+---
+
+## 12. Mise en ligne (30 novembre)
+
+- **Hébergement retenu : GitHub Pages + GitHub Actions** (plutôt que Cloudflare). Les scripts tournent tels quels, sans réécriture, même quand l'ordinateur est éteint.
+- **Dépôt public :** https://github.com/sitevisitappli-cell/enjoy-family. Commits signés avec l'adresse anonyme GitHub, sans e-mail personnel.
+- **Page :** https://sitevisitappli-cell.github.io/enjoy-family/ (exclue des moteurs de recherche).
+- **Tâche automatique** [.github/workflows/maj.yml](.github/workflows/maj.yml) :
+  - toutes les 15 min : balise Garmin, AIS Open Waters, route la plus courte ;
+  - toutes les 6 h : grilles météo ;
+  - puis enregistrement des fichiers JSON et publication. Chaque étape peut échouer sans bloquer les autres.
+- **Données MarineTraffic :** la page publique ne garde que le point de départ (quai, 14:15 UTC) et la dernière position relue à la main (16:27 UTC). La trace minute par minute reste en local dans `prive/` (exclu de Git), par respect des conditions de MarineTraffic.
+- **Carte :** fond marin Open Waters Seamap (ODbL), météo sous les terres, **vent animé** (particules, comme le suivi de la Route du Rhum ; plus de flèches en mode Vent, flèches gardées pour les vagues), limite jour/nuit, quadrillage, compteur de temps en mer, coordonnées sous le curseur.
+- **Météo :** grille fine de 0,1° au pas horaire sur 3 jours autour du bateau, grille large de 1,5° sur 16 jours.
+- **Points à surveiller :**
+  - GitHub peut retarder les tâches planifiées de quelques minutes ;
+  - Open-Meteo est appelé depuis des adresses partagées par GitHub : en cas de refus, l'ancienne météo est conservée ;
+  - prévenir l'équipage pour l'intervalle de la balise (10 à 30 min).

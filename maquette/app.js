@@ -149,7 +149,7 @@ const map = new maplibregl.Map({ container: 'map', style: 'https://tiles.openwat
 map.touchZoomRotate.disableRotation();
 map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: 'Météo <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> · AIS <a href="https://openwaters.io/ais/" target="_blank" rel="noopener">Open Waters</a>' }), 'top-left');
 // flèches recalculées à chaque déplacement de la carte ; coordonnées sous le curseur (ordinateur)
-map.on('moveend', () => { if (wxMode !== 'off' && METEO && map.getSource('arrows')) map.getSource('arrows').setData(arrows(wxMode, T)); });
+map.on('moveend', () => { if (wxMode === 'wave' && METEO && map.getSource('arrows')) map.getSource('arrows').setData(arrows(wxMode, T)); });
 map.on('mousemove', e => { const c = $('coords'); if (c) c.textContent = dm({ lat: e.lngLat.lat, lon: e.lngLat.lng }); });
 map.on('mouseout', () => { const c = $('coords'); if (c) c.textContent = ''; });
 window.map = map;
@@ -212,7 +212,7 @@ map.on('load', () => {
   map.on('mouseenter', 'tpts-hit', () => map.getCanvas().style.cursor = 'pointer');
   map.on('mouseleave', 'tpts-hit', () => map.getCanvas().style.cursor = '');
   destMk.addTo(map); boatMk.addTo(map);
-  mapReady = true; if (S) { drawMapData(); focusBoat(false); setT(T, true); }
+  mapReady = true; if (S) { drawMapData(); focusBoat(false); setT(T, true); if (wxMode === 'wind') flowStart(); }
 });
 
 function drawMapData() {
@@ -245,10 +245,12 @@ function gridImage(g, mode, t, hole) {
     const lat = imerc(yN - (y + .5) / Hh * (yN - yS)), fy = Math.min(Math.max((lat - g.lat0) / g.dlat, 0), g.nlat - 1.001);
     for (let x = 0; x < W; x++) {
       const fx = Math.min(Math.max((x + .5) / W * (g.nlon - 1), 0), g.nlon - 1.001); let v;
-      if (hole) { const lon = g.lon0 + fx * g.dlon; if (lat > hole.lat0 && lat < hole.lat1 && lon > hole.lon0 && lon < hole.lon1) continue; }
+      const lonP = g.lon0 + fx * g.dlon, FE = .3; // fondu de 0,3° sur les bords de la grille fine
+      if (hole && lat > hole.lat0 + FE && lat < hole.lat1 - FE && lonP > hole.lon0 + FE && lonP < hole.lon1 - FE) continue;
+      const alpha = g.dlat <= .1 ? Math.max(0, Math.min(1, Math.min(lat - g.lat0, g.lat1 - lat, lonP - g.lon0, g.lon1 - lonP) / FE)) * 255 : 255;
       if (mode === 'wind') { const u = bil(g, g.U, ti, fy, fx), w = bil(g, g.V, ti, fy, fx); v = Math.hypot(u, w); }
       else { v = bil(g, g.wh, ti, fy, fx); if (v < 0) continue; v /= 10; }
-      const col = rampColor(ramp, v), o = (y * W + x) * 4; px[o] = col[0]; px[o + 1] = col[1]; px[o + 2] = col[2]; px[o + 3] = 255;
+      const col = rampColor(ramp, v), o = (y * W + x) * 4; px[o] = col[0]; px[o + 1] = col[1]; px[o + 2] = col[2]; px[o + 3] = alpha;
     }
   }
   ctx.putImageData(img, 0, 0);
@@ -278,7 +280,8 @@ function nightPoly(t) { // zone de nuit à l'instant t (position du soleil, appr
 function drawWx(t) {
   if (!mapReady || !METEO) return;
   const on = wxMode !== 'off';
-  ['wxL', 'wxF', 'arrows'].forEach(id => map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'));
+  ['wxL', 'wxF'].forEach(id => map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'));
+  map.setLayoutProperty('arrows', 'visibility', wxMode === 'wave' ? 'visible' : 'none'); // vent : les particules suffisent
   $('scale').hidden = !on; $('wx').hidden = !on;
   if (!on) return;
   const L = METEO.grids.large, F = METEO.grids.fine, step = Math.round((t / 1000 - L.t0) / L.dt);
@@ -287,16 +290,61 @@ function drawWx(t) {
   const li = gridImage(L, wxMode, t, fineOn ? F : null); map.getSource('wxL').updateImage({ url: li.url, coordinates: li.coordinates });
   if (fineOn) { const fi = gridImage(F, wxMode, t); map.getSource('wxF').updateImage({ url: fi.url, coordinates: fi.coordinates }); map.setLayoutProperty('wxF', 'visibility', 'visible'); }
   else map.setLayoutProperty('wxF', 'visibility', 'none');
-  map.getSource('arrows').setData(arrows(wxMode, t));
+  if (wxMode === 'wave') map.getSource('arrows').setData(arrows(wxMode, t));
+  if (wxMode === 'wind' && FLOW.on) flowField();
   const r = RAMPS[wxMode]; $('scaleu').textContent = r.unit;
   $('scalebar').style.background = `linear-gradient(90deg,${r.stops.filter(s => s[0] <= r.max).map(([v, c]) => `${css(c)} ${v / r.max * 100}%`).join(',')})`;
   $('scaleticks').innerHTML = ''; r.ticks.forEach(v => { const s = document.createElement('span'); s.style.left = (v / r.max * 100) + '%'; s.textContent = v; $('scaleticks').append(s); });
 }
+/* ---------- Vent animé : particules qui suivent le vent (mode Vent) ---------- */
+const FLOW = { el: null, ctx: null, parts: [], field: null, raf: 0, on: false, dpr: 1 };
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
+function flowInit() {
+  if (FLOW.el) return; const el = document.createElement('canvas'); el.className = 'flow';
+  el.style.cssText = 'position:absolute;inset:0;width:100%;height:100%;pointer-events:none';
+  map.getCanvas().after(el); FLOW.el = el; FLOW.ctx = el.getContext('2d'); flowResize();
+}
+function flowResize() { if (!FLOW.el) return; const r = map.getCanvas().getBoundingClientRect(); FLOW.dpr = Math.min(devicePixelRatio || 1, 2);
+  FLOW.el.width = Math.round(r.width * FLOW.dpr); FLOW.el.height = Math.round(r.height * FLOW.dpr); FLOW.w = r.width; FLOW.h = r.height; }
+function flowField() { // champ de vent sur une grille d'écran de 16 px (mer seulement)
+  if (!METEO || !FLOW.el) return; const s = 16, cols = Math.ceil(FLOW.w / s) + 1, rows = Math.ceil(FLOW.h / s) + 1, L = METEO.grids.large;
+  const U = new Float32Array(cols * rows), V = new Float32Array(cols * rows), ok = new Uint8Array(cols * rows);
+  for (let r = 0; r < rows; r++) for (let c = 0; c < cols; c++) {
+    const ll = map.unproject([c * s, r * s]); if (!inGrid(L, ll.lat, ll.lng)) continue;
+    const w = sample(ll.lat, ll.lng, T); if (!w || w.wave == null) continue; // pas de vague = terre : pas de particule
+    const k = r * cols + c, d = rad(w.twd); U[k] = -w.tws * Math.sin(d); V[k] = -w.tws * Math.cos(d); ok[k] = 1;
+  }
+  FLOW.field = { s, cols, rows, U, V, ok };
+}
+function flowAt(x, y) { const f = FLOW.field; if (!f) return null; const c = x / f.s, r = y / f.s, c0 = Math.floor(c), r0 = Math.floor(r);
+  if (c0 < 0 || r0 < 0 || c0 >= f.cols - 1 || r0 >= f.rows - 1) return null; const k = r0 * f.cols + c0;
+  if (!f.ok[k] || !f.ok[k + 1] || !f.ok[k + f.cols] || !f.ok[k + f.cols + 1]) return null; const a = c - c0, b = r - r0;
+  const bl = A => (A[k] * (1 - a) + A[k + 1] * a) * (1 - b) + (A[k + f.cols] * (1 - a) + A[k + f.cols + 1] * a) * b; return [bl(f.U), bl(f.V)]; }
+function flowSeed(p) { p.x = Math.random() * FLOW.w; p.y = Math.random() * FLOW.h; p.age = 0; p.max = 40 + Math.random() * 70; return p; }
+function flowFrame() {
+  if (!FLOW.on) return; const ctx = FLOW.ctx, d = FLOW.dpr, W = FLOW.el.width, Hh = FLOW.el.height;
+  ctx.globalCompositeOperation = 'destination-in'; ctx.fillStyle = 'rgba(0,0,0,0.92)'; ctx.fillRect(0, 0, W, Hh);
+  ctx.globalCompositeOperation = 'source-over'; ctx.strokeStyle = 'rgba(255,255,255,0.85)'; ctx.lineWidth = 1.1 * d; ctx.beginPath();
+  for (const p of FLOW.parts) {
+    const v = p.age < p.max ? flowAt(p.x, p.y) : null; if (!v) { flowSeed(p); continue; }
+    const nx = p.x + v[0] * 0.09, ny = p.y - v[1] * 0.09; ctx.moveTo(p.x * d, p.y * d); ctx.lineTo(nx * d, ny * d); p.x = nx; p.y = ny; p.age++;
+  }
+  ctx.stroke(); FLOW.raf = requestAnimationFrame(flowFrame);
+}
+function flowStart() { if (reduceMotion || !mapReady || !METEO) return; flowInit(); flowField();
+  const n = Math.min(2600, Math.round(FLOW.w * FLOW.h / 380)); FLOW.parts = Array.from({ length: n }, () => flowSeed({}));
+  if (!FLOW.on) { FLOW.on = true; FLOW.raf = requestAnimationFrame(flowFrame); } }
+function flowStop() { FLOW.on = false; cancelAnimationFrame(FLOW.raf); if (FLOW.ctx) FLOW.ctx.clearRect(0, 0, FLOW.el.width, FLOW.el.height); }
+map.on('movestart', () => { if (FLOW.on) { flowStop(); FLOW.wasOn = true; } });
+map.on('moveend', () => { if (FLOW.wasOn && wxMode === 'wind') { FLOW.wasOn = false; flowStart(); } });
+map.on('resize', () => { flowResize(); if (FLOW.on) flowStart(); });
+
 function setWxMode(m) {
   wxMode = m; localStorage.setItem('ef.wxmode', m); wxKey = '';
   $('wxbtn').setAttribute('aria-pressed', String(m !== 'off'));
   document.querySelectorAll('#wxseg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.wx === m)));
   drawWx(T); drawWxPanel();
+  if (m === 'wind') flowStart(); else flowStop();
 }
 $('wxbtn').addEventListener('click', () => { const seg = $('wxseg');
   if (wxMode === 'off') { seg.hidden = false; setWxMode('wind'); } else if (!seg.hidden) { seg.hidden = true; setWxMode('off'); } else seg.hidden = false; });
