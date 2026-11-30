@@ -1,0 +1,430 @@
+'use strict';
+/* Maquette Enjoy Family : trace réelle (AIS + balise), routage météo, calques vent / vagues, replay.
+   Données : track.json (balise Garmin), ais.json (AIS relevé), route.json (outils/routage.mjs),
+   meteo.json (outils/meteo_grille.mjs). */
+
+const DEST = { name: 'Le Marin', lat: 14.46815, lon: -60.86818 };
+const TRACK_START = Date.parse('2026-11-30T00:00:00Z');
+const H = 3600e3, D = 24 * H;
+const $ = id => document.getElementById(id);
+
+/* ---------- Géodésie ---------- */
+const rad = d => d * Math.PI / 180, deg = r => r * 180 / Math.PI;
+function nm(a, b) { const p1 = rad(a.lat), p2 = rad(b.lat), dp = p2 - p1, dl = rad(b.lon - a.lon);
+  return 2 * 3440.065 * Math.asin(Math.sqrt(Math.sin(dp / 2) ** 2 + Math.cos(p1) * Math.cos(p2) * Math.sin(dl / 2) ** 2)); }
+function brg(a, b) { const p1 = rad(a.lat), p2 = rad(b.lat), dl = rad(b.lon - a.lon);
+  return (deg(Math.atan2(Math.sin(dl) * Math.cos(p2), Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl))) + 360) % 360; }
+const merc = lat => Math.log(Math.tan(Math.PI / 4 + rad(lat) / 2));
+const imerc = y => deg(2 * Math.atan(Math.exp(y)) - Math.PI / 2);
+
+/* ---------- Formats (fr-FR, fuseau du visiteur) ---------- */
+const f1 = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const f0 = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 });
+const fnm = v => v < 100 ? f1.format(v) : f0.format(v);
+const fD = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short' });
+const fW = new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric', month: 'short' });
+const fDay = new Intl.DateTimeFormat('fr-FR', { day: 'numeric' });
+const fHM = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit' });
+const fdt = t => `${fD.format(t)} ${fHM.format(t)}`;
+const CARD = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSO', 'SO', 'OSO', 'O', 'ONO', 'NO', 'NNO'];
+const card = d => CARD[Math.round(((d % 360) + 360) % 360 / 22.5) % 16];
+function dm(p) { const f = (v, P, N) => { const a = Math.abs(v), d = Math.floor(a), m = (a - d) * 60;
+  return `${d}°${m.toFixed(2).replace('.', ',').padStart(5, '0')}′ ${v >= 0 ? P : N}`; }; return `${f(p.lat, 'N', 'S')}  ${f(p.lon, 'E', 'O')}`; }
+function ago(ms) { const m = Math.max(0, Math.round(ms / 60000)); if (m < 60) return `il y a ${m} min`;
+  const h = Math.floor(m / 60); if (h < 48) return `il y a ${h} h ${String(m % 60).padStart(2, '0')}`; return `il y a ${Math.floor(h / 24)} j`; }
+function dur(ms) { const h = Math.round(ms / H), d = Math.floor(h / 24); return d ? `${d} j ${h % 24} h` : (h ? `${h} h` : `${Math.round(ms / 60000)} min`); }
+function range(a, b) { return new Date(a).getMonth() === new Date(b).getMonth() ? `${fDay.format(a)}–${fD.format(b)}` : `${fD.format(a)} – ${fD.format(b)}`; }
+const unit = (v, u) => `${v}<small>${u}</small>`;
+
+/* ---------- Rampes de couleurs ---------- */
+const RAMPS = {
+  wind: { unit: 'nœuds', max: 40, ticks: [0, 10, 20, 30, 40], stops: [[0, [63, 95, 168]], [5, [58, 143, 192]], [10, [63, 183, 166]], [15, [108, 193, 96]], [20, [227, 201, 74]], [25, [234, 138, 53]], [30, [214, 70, 58]], [35, [178, 58, 122]], [45, [109, 58, 150]]] },
+  wave: { unit: 'mètres', max: 6, ticks: [0, 1, 2, 3, 4, 6], stops: [[0, [214, 236, 244]], [0.5, [160, 214, 234]], [1, [95, 186, 222]], [2, [58, 138, 205]], [3, [88, 92, 192]], [4, [138, 70, 181]], [5, [194, 54, 143]], [7, [224, 72, 76]]] },
+  speed: { stops: [[0, [154, 164, 173]], [2, [91, 143, 209]], [4, [63, 183, 166]], [6, [108, 193, 96]], [8, [227, 201, 74]], [10, [234, 138, 53]]] },
+};
+function rampColor(ramp, v) { const s = ramp.stops; if (v <= s[0][0]) return s[0][1]; for (let i = 1; i < s.length; i++) if (v <= s[i][0]) {
+  const f = (v - s[i - 1][0]) / (s[i][0] - s[i - 1][0]), a = s[i - 1][1], b = s[i][1]; return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f, a[2] + (b[2] - a[2]) * f]; }
+  return s[s.length - 1][1]; }
+const css = c => `rgb(${c.map(Math.round).join(',')})`;
+const speedExpr = ['interpolate', ['linear'], ['get', 'sog'], ...RAMPS.speed.stops.flatMap(([v, c]) => [v, css(c)])];
+
+/* ---------- Données ---------- */
+let TRACK = [], ROUTE = null, METEO = null, S = null;
+const json = u => fetch(u, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
+async function loadAll() {
+  const [trk, ais, route, meteo] = await Promise.all(['track.json', 'ais.json', 'route.json', 'meteo.json'].map(json));
+  const pts = [];
+  (ais?.points || []).forEach(p => pts.push({ t: Date.parse(p[0]), lat: p[1], lon: p[2], sog: p[3], cog: p[4], src: 'a', via: p[5] || 'marinetraffic' }));
+  (trk?.points || []).forEach(p => pts.push({ t: Date.parse(p[0]), lat: p[1], lon: p[2], sog: p[3], cog: p[4], src: 'g' }));
+  pts.sort((a, b) => a.t - b.t);
+  TRACK = pts.filter(p => p.t >= TRACK_START);
+  ROUTE = route;
+  if (meteo) { METEO = meteo; for (const g of Object.values(meteo.grids)) prepGrid(g); }
+}
+function prepGrid(g) {
+  const n = g.nlat * g.nlon; g.n = n; g.U = new Float32Array(g.nt * n); g.V = new Float32Array(g.nt * n);
+  for (let k = 0; k < g.nt * n; k++) { const s = g.ws[k] / 10, d = rad(g.wd[k]); g.U[k] = -s * Math.sin(d); g.V[k] = -s * Math.cos(d); }
+  g.lat1 = g.lat0 + (g.nlat - 1) * g.dlat; g.lon1 = g.lon0 + (g.nlon - 1) * g.dlon;
+  g.tEnd = (g.t0 + (g.nt - 1) * g.dt) * 1000; g.tEndW = (g.t0 + (g.ntw - 1) * g.dt) * 1000;
+}
+const inGrid = (g, lat, lon) => lat >= g.lat0 && lat <= g.lat1 && lon >= g.lon0 && lon <= g.lon1;
+function bil(g, A, ti, fy, fx) { const i = Math.min(Math.floor(fy), g.nlat - 2), j = Math.min(Math.floor(fx), g.nlon - 2), ay = fy - i, ax = fx - j, b = ti * g.n, k = i * g.nlon + j;
+  const v00 = A[b + k], v01 = A[b + k + 1], v10 = A[b + k + g.nlon], v11 = A[b + k + g.nlon + 1];
+  if (v00 < 0 || v01 < 0 || v10 < 0 || v11 < 0) { if (A === g.U || A === g.V) {} else return -1; }
+  return (v00 * (1 - ax) + v01 * ax) * (1 - ay) + (v10 * (1 - ax) + v11 * ax) * ay; }
+function sample(lat, lon, t) { // conditions interpolées (grille fine si possible)
+  if (!METEO) return null;
+  const F = METEO.grids.fine, L = METEO.grids.large;
+  const g = (F && inGrid(F, lat, lon) && t <= F.tEnd) ? F : L;
+  const ft = Math.min(Math.max((t / 1000 - g.t0) / g.dt, 0), g.nt - 1), t0 = Math.floor(ft), t1 = Math.min(t0 + 1, g.nt - 1), a = ft - t0;
+  const fy = Math.min(Math.max((lat - g.lat0) / g.dlat, 0), g.nlat - 1.001), fx = Math.min(Math.max((lon - g.lon0) / g.dlon, 0), g.nlon - 1.001);
+  const tl = (A) => bil(g, A, t0, fy, fx) * (1 - a) + bil(g, A, t1, fy, fx) * a;
+  const u = tl(g.U), v = tl(g.V);
+  const out = { tws: Math.hypot(u, v), twd: (deg(Math.atan2(-u, -v)) + 360) % 360, gust: tl(g.wg) / 10, beyond: t > L.tEnd };
+  if (t <= g.tEndW) { const tw = Math.min(t0, g.ntw - 1), h = bil(g, g.wh, tw, fy, fx); if (h >= 0) { out.wave = h / 10; out.wavep = bil(g, g.whp, tw, fy, fx) / 10; out.waved = bil(g, g.whd, tw, fy, fx); } }
+  return out;
+}
+
+/* ---------- Calculs sur la trace ---------- */
+const PORTS = [['Quinta do Lorde', 32.741, -16.713], ['Funchal', 32.645, -16.912], ['Las Palmas', 28.128, -15.425],
+  ['Santa Cruz de Tenerife', 28.47, -16.24], ['Mindelo', 16.886, -24.99], ['Le Marin', 14.468, -60.868]];
+function nearestPort(p) { let best = null, bd = 15; for (const [n, lat, lon] of PORTS) { const d = nm(p, { lat, lon }); if (d < bd) { bd = d; best = n; } } return best; }
+function stats(now) {
+  const pts = TRACK, last = pts[pts.length - 1], legs = []; let cur = [pts[0]];
+  for (let i = 1; i < pts.length; i++) { if (pts[i].t - pts[i - 1].t > 12 * H) { legs.push(cur); cur = [pts[i]]; } else cur.push(pts[i]); }
+  legs.push(cur);
+  const L = legs.map((l, i) => { let dist = 0; for (let k = 1; k < l.length; k++) dist += nm(l[k - 1], l[k]);
+    const a = l[0], z = l[l.length - 1], live = i === legs.length - 1 && now - z.t <= 12 * H && z.sog >= 1;
+    return { pts: l, dist, dur: z.t - a.t, avg: dist / Math.max(1e-9, (z.t - a.t) / H), live,
+      from: nearestPort(a) || dm(a), to: live ? '…' : (nearestPort(z) || dm(z)) }; });
+  const done = L.reduce((s, l) => s + l.dist, 0);
+  let avg = null;
+  if (now - last.t <= 12 * H) { const w = pts.filter(p => p.t >= last.t - 24 * H);
+    if (w.length >= 2 && w[w.length - 1].t - w[0].t >= 6 * H) { let d = 0; for (let k = 1; k < w.length; k++) d += nm(w[k - 1], w[k]); avg = d / ((w[w.length - 1].t - w[0].t) / H); } }
+  const g = pts.filter(p => p.src === 'g').slice(-11), gaps = g.slice(1).map((p, i) => p.t - g[i].t).sort((a, b) => a - b);
+  return { legs: L, last, done, avg, live: L[L.length - 1].live, interval: gaps.length ? gaps[Math.floor(gaps.length / 2)] : null,
+    day: L[L.length - 1].live ? Math.floor((now - L[L.length - 1].pts[0].t) / D) + 1 : null };
+}
+const routeLine = () => (ROUTE?.courte?.points || []).map(([lat, lon]) => [lon, lat]);
+function along(list, t) { // position interpolée dans une liste horodatée
+  if (!list.length) return null; if (t <= list[0].t) return { ...list[0] };
+  for (let i = 1; i < list.length; i++) if (t <= list[i].t) { const a = list[i - 1], b = list[i], f = (t - a.t) / Math.max(1, b.t - a.t);
+    return { t, lat: a.lat + (b.lat - a.lat) * f, lon: a.lon + (b.lon - a.lon) * f, sog: b.sog, hdg: brg(a, b) }; }
+  return { ...list[list.length - 1] };
+}
+
+/* ---------- Mise en page : panneau latéral ou glissant ---------- */
+const body = document.body, panel = $('panel'), head = $('head');
+const sideMQ = matchMedia('(min-width: 900px), (max-height: 540px)');
+const narrowSide = matchMedia('(max-height: 540px) and (max-width: 1100px)');
+const probe = document.createElement('div'); probe.style.cssText = 'position:fixed;bottom:0;width:0;height:env(safe-area-inset-bottom);visibility:hidden'; body.appendChild(probe);
+function layout() {
+  body.classList.toggle('side', sideMQ.matches); body.classList.toggle('sheet', !sideMQ.matches);
+  document.documentElement.style.setProperty('--side-w', narrowSide.matches ? '300px' : '360px');
+  if (!sideMQ.matches) { const sab = parseFloat(getComputedStyle(probe).height) || 0; body.style.setProperty('--peek', (head.offsetHeight + sab) + 'px'); }
+  if (window.map?.resize) map.resize();
+}
+function pad() {
+  const tl = $('timeline').offsetHeight + 24;
+  if (body.classList.contains('side')) return { top: 70, bottom: tl + 20, left: 50, right: panel.offsetWidth + 50 };
+  const peek = parseFloat(getComputedStyle(body).getPropertyValue('--peek')) || 176; return { top: 80, bottom: peek + tl + 10, left: 30, right: 70 };
+}
+let drag = null;
+head.addEventListener('pointerdown', e => { if (!body.classList.contains('sheet')) return;
+  const maxT = panel.offsetHeight - (parseFloat(getComputedStyle(body).getPropertyValue('--peek')) || 176);
+  drag = { y0: e.clientY, t0: performance.now(), base: panel.classList.contains('open') ? 0 : maxT, maxT, moved: false, t: 0 };
+  panel.classList.add('dragging'); head.setPointerCapture(e.pointerId); });
+head.addEventListener('pointermove', e => { if (!drag) return; const dy = e.clientY - drag.y0; if (Math.abs(dy) > 5) drag.moved = true;
+  drag.t = Math.min(drag.maxT, Math.max(0, drag.base + dy)); panel.style.transform = `translateY(${drag.t}px)`; });
+const endDrag = e => { if (!drag) return; const v = (e.clientY - drag.y0) / Math.max(1, performance.now() - drag.t0); let open = panel.classList.contains('open');
+  if (!drag.moved) open = !open; else if (Math.abs(v) > .4) open = v < 0; else open = drag.t < drag.maxT / 2;
+  panel.classList.remove('dragging'); panel.style.transform = ''; panel.classList.toggle('open', open); drag = null; };
+head.addEventListener('pointerup', endDrag); head.addEventListener('pointercancel', endDrag);
+document.addEventListener('gesturestart', e => e.preventDefault());
+
+/* ---------- Carte ---------- */
+const map = new maplibregl.Map({ container: 'map', style: 'https://tiles.openwaters.io/seamap/style.json', // carte marine Open Waters (ODbL)
+  center: [-16.74, 32.67], zoom: 9,
+  attributionControl: false, dragRotate: false, pitchWithRotate: false, touchPitch: false });
+map.touchZoomRotate.disableRotation();
+map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribution: 'Météo <a href="https://open-meteo.com" target="_blank" rel="noopener">Open-Meteo</a> · AIS <a href="https://openwaters.io/ais/" target="_blank" rel="noopener">Open Waters</a>' }), 'top-left');
+// flèches recalculées à chaque déplacement de la carte ; coordonnées sous le curseur (ordinateur)
+map.on('moveend', () => { if (wxMode !== 'off' && METEO && map.getSource('arrows')) map.getSource('arrows').setData(arrows(wxMode, T)); });
+map.on('mousemove', e => { const c = $('coords'); if (c) c.textContent = dm({ lat: e.lngLat.lat, lon: e.lngLat.lng }); });
+map.on('mouseout', () => { const c = $('coords'); if (c) c.textContent = ''; });
+window.map = map;
+
+function icon(name, draw, size = 40) { const c = document.createElement('canvas'); c.width = c.height = size; const x = c.getContext('2d'); draw(x, size);
+  map.addImage(name, x.getImageData(0, 0, size, size), { pixelRatio: 2 }); }
+const SPEED_BUCKETS = [0, 2, 4, 6, 8, 10];
+
+const boatSvg = (moving, fill) => moving
+  ? `<svg viewBox="-17 -17 34 34"><path d="M0-13 L8 10 L0 5 L-8 10 Z" fill="${fill}" stroke="#23262a" stroke-width="1.6" stroke-linejoin="round"/></svg>`
+  : `<svg viewBox="-17 -17 34 34"><circle r="7" fill="${fill}" stroke="#23262a" stroke-width="1.6"/></svg>`;
+const boatEl = document.createElement('div'); boatEl.className = 'boat';
+const boatMk = new maplibregl.Marker({ element: boatEl, rotationAlignment: 'map' }).setLngLat([-16.74, 32.67]);
+const ghostEl = document.createElement('div'); ghostEl.className = 'boat ghost'; ghostEl.innerHTML = boatSvg(true, '#faf8f4');
+const ghostMk = new maplibregl.Marker({ element: ghostEl, rotationAlignment: 'map' }).setLngLat([-16.74, 32.67]);
+const mkLabel = (cls, name) => { const el = document.createElement('div'); el.className = cls; el.innerHTML = '<i></i><span></span>'; el.querySelector('span').textContent = name; return el; };
+const destMk = new maplibregl.Marker({ element: mkLabel('destm', DEST.name), anchor: 'left', offset: [-6, 0] }).setLngLat([DEST.lon, DEST.lat]);
+let depMk = null;
+
+const EMPTY = { type: 'FeatureCollection', features: [] };
+const BLANK = (() => { const c = document.createElement('canvas'); c.width = c.height = 1; return c.toDataURL(); })();
+let mapReady = false;
+
+map.on('load', () => {
+  document.querySelector('.maplibregl-ctrl-attrib')?.classList.remove('maplibregl-compact-show');
+  icon('ef-arrow', (x, s) => { x.beginPath(); x.moveTo(s / 2, 4); x.lineTo(s * .74, s * .5); x.lineTo(s * .57, s * .46); x.lineTo(s * .57, s - 4);
+    x.lineTo(s * .43, s - 4); x.lineTo(s * .43, s * .46); x.lineTo(s * .26, s * .5); x.closePath();
+    x.lineWidth = 3; x.strokeStyle = 'rgba(250,248,244,.85)'; x.stroke(); x.fillStyle = 'rgba(35,38,42,.8)'; x.fill(); });
+  SPEED_BUCKETS.forEach(v => icon('ef-chev' + v, (x, s) => { x.beginPath(); x.moveTo(s / 2, 4); x.lineTo(s - 7, s - 6); x.lineTo(s / 2, s * .66); x.lineTo(7, s - 6); x.closePath();
+    x.lineWidth = 2.5; x.strokeStyle = '#23262a'; x.stroke(); x.fillStyle = css(rampColor(RAMPS.speed, v + 1)); x.fill(); }, 28));
+  // calques météo glissés sous la couche « terres » de la carte marine : ils ne colorent que la mer
+  const lys = map.getStyle().layers, underLand = lys.find(l => l.id === 'land_area')?.id || lys[lys.findIndex(l => /^water/.test(l.id)) + 1]?.id;
+  for (const g of ['wxL', 'wxF']) {
+    map.addSource(g, { type: 'image', url: BLANK, coordinates: [[-62, 33], [-14, 33], [-14, 12], [-62, 12]] });
+    map.addLayer({ id: g, type: 'raster', source: g, paint: { 'raster-opacity': 0.55, 'raster-resampling': 'linear', 'raster-fade-duration': 0 }, layout: { visibility: 'none' } }, underLand);
+  }
+  ['arrows', 'rshort', 'track', 'tpts'].forEach(id => map.addSource(id, { type: 'geojson', data: EMPTY }));
+  // quadrillage (5° de loin, 1° de près) et zone de nuit
+  map.addSource('grat', { type: 'geojson', data: graticule() }); map.addSource('night', { type: 'geojson', data: EMPTY });
+  map.addLayer({ id: 'night', type: 'fill', source: 'night', paint: { 'fill-color': '#0b1e3a', 'fill-opacity': .16 } });
+  map.addLayer({ id: 'grat5', type: 'line', source: 'grat', filter: ['==', ['get', 'm'], 1], paint: { 'line-color': '#23262a', 'line-opacity': .22, 'line-width': .8 } });
+  map.addLayer({ id: 'grat1', type: 'line', source: 'grat', minzoom: 6, filter: ['==', ['get', 'm'], 0], paint: { 'line-color': '#23262a', 'line-opacity': .12, 'line-width': .6 } });
+  map.addLayer({ id: 'arrows', type: 'symbol', source: 'arrows', layout: { 'icon-image': 'ef-arrow', 'icon-rotate': ['get', 'rot'], 'icon-rotation-alignment': 'map',
+    'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-size': .85 }, paint: { 'icon-opacity': .85 } });
+  map.addLayer({ id: 'rshort-case', type: 'line', source: 'rshort', paint: { 'line-color': '#faf8f4', 'line-width': 5 }, layout: { 'line-join': 'round', 'line-cap': 'round' } });
+  map.addLayer({ id: 'rshort', type: 'line', source: 'rshort', paint: { 'line-color': '#b38b36', 'line-width': 2.5, 'line-dasharray': [2, 1.6] }, layout: { 'line-join': 'round' } });
+  map.addLayer({ id: 'track-case', type: 'line', source: 'track', paint: { 'line-color': '#23262a', 'line-width': 6 }, layout: { 'line-join': 'round', 'line-cap': 'round' } });
+  map.addLayer({ id: 'track', type: 'line', source: 'track', paint: { 'line-color': speedExpr, 'line-width': 3.5 }, layout: { 'line-join': 'round', 'line-cap': 'round' } });
+  map.addLayer({ id: 'tpts-dot', type: 'circle', source: 'tpts', filter: ['!', ['has', 'cog']], minzoom: 9,
+    paint: { 'circle-radius': 3.5, 'circle-color': speedExpr, 'circle-stroke-color': '#23262a', 'circle-stroke-width': 1 } });
+  map.addLayer({ id: 'tpts', type: 'symbol', source: 'tpts', filter: ['has', 'cog'], minzoom: 9,
+    layout: { 'icon-image': ['step', ['get', 'sog'], 'ef-chev0', 2, 'ef-chev2', 4, 'ef-chev4', 6, 'ef-chev6', 8, 'ef-chev8', 10, 'ef-chev10'], 'icon-rotate': ['get', 'cog'],
+      'icon-rotation-alignment': 'map', 'icon-allow-overlap': true, 'icon-size': ['interpolate', ['linear'], ['zoom'], 9, .7, 14, 1.1] } });
+  map.addLayer({ id: 'tpts-hit', type: 'circle', source: 'tpts', paint: { 'circle-radius': 10, 'circle-opacity': 0 } });
+  const pop = new maplibregl.Popup({ closeButton: false, offset: 10 });
+  map.on('click', 'tpts-hit', e => { const p = e.features[0].properties, el = document.createElement('div'); el.className = 'pop';
+    const b = document.createElement('b'); b.textContent = fdt(p.t); const d = document.createElement('div');
+    d.textContent = `${f1.format(p.sog)} nd · ${p.cog != null && p.sog >= .5 ? Math.round(p.cog) + '°' : '—'} · ${p.src === 'a' ? 'AIS' : 'balise'}`;
+    el.append(b, d); pop.setLngLat(e.lngLat).setDOMContent(el).addTo(map); });
+  map.on('mouseenter', 'tpts-hit', () => map.getCanvas().style.cursor = 'pointer');
+  map.on('mouseleave', 'tpts-hit', () => map.getCanvas().style.cursor = '');
+  destMk.addTo(map); boatMk.addTo(map);
+  mapReady = true; if (S) { drawMapData(); focusBoat(false); setT(T, true); }
+});
+
+function drawMapData() {
+  if (!mapReady) return;
+  const segs = []; for (let i = 1; i < TRACK.length; i++) { const a = TRACK[i - 1], b = TRACK[i];
+    segs.push({ type: 'Feature', properties: { sog: b.sog }, geometry: { type: 'LineString', coordinates: [[a.lon, a.lat], [b.lon, b.lat]] } }); }
+  map.getSource('track').setData({ type: 'FeatureCollection', features: segs });
+  map.getSource('tpts').setData({ type: 'FeatureCollection', features: TRACK.map(p => ({ type: 'Feature',
+    properties: { t: p.t, sog: p.sog, src: p.src, ...(p.cog != null && p.sog >= .5 ? { cog: p.cog } : {}) }, geometry: { type: 'Point', coordinates: [p.lon, p.lat] } })) });
+  const rc = routeLine();
+  map.getSource('rshort').setData(rc.length > 1 ? { type: 'Feature', geometry: { type: 'LineString', coordinates: rc } } : EMPTY);
+  const last = S.last, moving = last.sog >= .5;
+  boatEl.innerHTML = boatSvg(moving, '#b38b36'); boatMk.setLngLat([last.lon, last.lat]).setRotation(moving && last.cog != null ? last.cog : 0);
+  if (!depMk) { const d = TRACK[0]; depMk = new maplibregl.Marker({ element: mkLabel('destm dep', 'Quinta do Lorde'), anchor: 'right', offset: [6, 0] }).setLngLat([d.lon, d.lat]).addTo(map); }
+}
+// à l'ouverture : centré sur le bateau, zoom de navigation côtière
+function focusBoat(anim) { if (!S) return; map.easeTo({ center: [S.last.lon, S.last.lat], zoom: 9.5, padding: pad(), duration: anim ? 700 : 0 }); }
+function overview(anim) { const b = new maplibregl.LngLatBounds(); TRACK.forEach(p => b.extend([p.lon, p.lat])); routeLine().forEach(c => b.extend(c));
+  b.extend([DEST.lon, DEST.lat]); map.fitBounds(b, { padding: pad(), duration: anim ? 700 : 0, maxZoom: 9 }); }
+
+/* ---------- Calques météo (rendu d'une grille en projection Mercator) ---------- */
+let wxMode = localStorage.getItem('ef.wxmode') || 'off', wxKey = '';
+function gridImage(g, mode, t, hole) {
+  const ti = Math.min(Math.max(Math.round((t / 1000 - g.t0) / g.dt), 0), (mode === 'wave' ? g.ntw : g.nt) - 1);
+  const ppd = g.dlat <= .1 ? 120 : g.dlat < 1 ? 64 : 16, W = Math.round((g.lon1 - g.lon0) * ppd), yN = merc(g.lat1), yS = merc(g.lat0);
+  const Hh = Math.round(W * (yN - yS) / rad(g.lon1 - g.lon0));
+  const c = document.createElement('canvas'); c.width = W; c.height = Hh; const ctx = c.getContext('2d'), img = ctx.createImageData(W, Hh), px = img.data;
+  const ramp = RAMPS[mode];
+  for (let y = 0; y < Hh; y++) {
+    const lat = imerc(yN - (y + .5) / Hh * (yN - yS)), fy = Math.min(Math.max((lat - g.lat0) / g.dlat, 0), g.nlat - 1.001);
+    for (let x = 0; x < W; x++) {
+      const fx = Math.min(Math.max((x + .5) / W * (g.nlon - 1), 0), g.nlon - 1.001); let v;
+      if (hole) { const lon = g.lon0 + fx * g.dlon; if (lat > hole.lat0 && lat < hole.lat1 && lon > hole.lon0 && lon < hole.lon1) continue; }
+      if (mode === 'wind') { const u = bil(g, g.U, ti, fy, fx), w = bil(g, g.V, ti, fy, fx); v = Math.hypot(u, w); }
+      else { v = bil(g, g.wh, ti, fy, fx); if (v < 0) continue; v /= 10; }
+      const col = rampColor(ramp, v), o = (y * W + x) * 4; px[o] = col[0]; px[o + 1] = col[1]; px[o + 2] = col[2]; px[o + 3] = 255;
+    }
+  }
+  ctx.putImageData(img, 0, 0);
+  return { url: c.toDataURL(), coordinates: [[g.lon0, g.lat1], [g.lon1, g.lat1], [g.lon1, g.lat0], [g.lon0, g.lat0]], ti };
+}
+function arrows(mode, t) { // une flèche tous les ~70 px à l'écran, valeur interpolée au point
+  const feats = [], L = METEO.grids.large, c = map.getCanvas(), W = c.clientWidth, Hh = c.clientHeight, step = 70;
+  for (let y = step / 2; y < Hh; y += step) for (let x = step / 2; x < W; x += step) {
+    const ll = map.unproject([x, y]); if (!inGrid(L, ll.lat, ll.lng)) continue;
+    const w = sample(ll.lat, ll.lng, t); if (!w) continue;
+    const dir = mode === 'wind' ? w.twd : w.waved; if (dir == null || (mode === 'wave' && w.wave == null)) continue;
+    feats.push({ type: 'Feature', properties: { rot: (dir + 180) % 360 }, geometry: { type: 'Point', coordinates: [ll.lng, ll.lat] } });
+  }
+  return { type: 'FeatureCollection', features: feats };
+}
+function graticule() { const f = [];
+  for (let lon = -80; lon <= 0; lon++) f.push({ type: 'Feature', properties: { m: lon % 5 === 0 ? 1 : 0 }, geometry: { type: 'LineString', coordinates: [[lon, 0], [lon, 50]] } });
+  for (let lat = 0; lat <= 50; lat++) f.push({ type: 'Feature', properties: { m: lat % 5 === 0 ? 1 : 0 }, geometry: { type: 'LineString', coordinates: [[-80, lat], [0, lat]] } });
+  return { type: 'FeatureCollection', features: f }; }
+function nightPoly(t) { // zone de nuit à l'instant t (position du soleil, approximation à ~0,5°)
+  const d = new Date(t), jd = t / 864e5 + 2440587.5, n = jd - 2451545, L = (280.46 + .9856474 * n) % 360, g = rad((357.528 + .9856003 * n) % 360);
+  const lam = rad(L + 1.915 * Math.sin(g) + .02 * Math.sin(2 * g)), eps = rad(23.439 - 4e-7 * n), dec = Math.asin(Math.sin(eps) * Math.sin(lam));
+  const ra = Math.atan2(Math.cos(eps) * Math.sin(lam), Math.cos(lam)), gmst = (280.46061837 + 360.98564736629 * n) % 360, sunLon = ((deg(ra) - gmst + 540) % 360) - 180;
+  const pts = []; for (let lon = -180; lon <= 180; lon += 2) pts.push([lon, deg(Math.atan(-Math.cos(rad(lon - sunLon)) / Math.tan(dec)))]);
+  const pole = dec > 0 ? -89.9 : 89.9; pts.push([180, pole], [-180, pole], pts[0]);
+  return { type: 'Feature', geometry: { type: 'Polygon', coordinates: [pts] } }; }
+function drawWx(t) {
+  if (!mapReady || !METEO) return;
+  const on = wxMode !== 'off';
+  ['wxL', 'wxF', 'arrows'].forEach(id => map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'));
+  $('scale').hidden = !on; $('wx').hidden = !on;
+  if (!on) return;
+  const L = METEO.grids.large, F = METEO.grids.fine, step = Math.round((t / 1000 - L.t0) / L.dt);
+  const fstep = F ? Math.round((t / 1000 - F.t0) / F.dt) : 0, key = `${wxMode}|${step}|${t <= (F?.tEnd || 0) ? fstep : ''}`; if (key === wxKey) return; wxKey = key;
+  const fineOn = F && t <= F.tEnd && (wxMode === 'wind' || t <= F.tEndW);
+  const li = gridImage(L, wxMode, t, fineOn ? F : null); map.getSource('wxL').updateImage({ url: li.url, coordinates: li.coordinates });
+  if (fineOn) { const fi = gridImage(F, wxMode, t); map.getSource('wxF').updateImage({ url: fi.url, coordinates: fi.coordinates }); map.setLayoutProperty('wxF', 'visibility', 'visible'); }
+  else map.setLayoutProperty('wxF', 'visibility', 'none');
+  map.getSource('arrows').setData(arrows(wxMode, t));
+  const r = RAMPS[wxMode]; $('scaleu').textContent = r.unit;
+  $('scalebar').style.background = `linear-gradient(90deg,${r.stops.filter(s => s[0] <= r.max).map(([v, c]) => `${css(c)} ${v / r.max * 100}%`).join(',')})`;
+  $('scaleticks').innerHTML = ''; r.ticks.forEach(v => { const s = document.createElement('span'); s.style.left = (v / r.max * 100) + '%'; s.textContent = v; $('scaleticks').append(s); });
+}
+function setWxMode(m) {
+  wxMode = m; localStorage.setItem('ef.wxmode', m); wxKey = '';
+  $('wxbtn').setAttribute('aria-pressed', String(m !== 'off'));
+  document.querySelectorAll('#wxseg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.wx === m)));
+  drawWx(T); drawWxPanel();
+}
+$('wxbtn').addEventListener('click', () => { const seg = $('wxseg');
+  if (wxMode === 'off') { seg.hidden = false; setWxMode('wind'); } else if (!seg.hidden) { seg.hidden = true; setWxMode('off'); } else seg.hidden = false; });
+document.querySelectorAll('#wxseg button').forEach(b => b.addEventListener('click', () => setWxMode(b.dataset.wx)));
+
+/* ---------- Frise : replay de la trace et lecture de la prévision ---------- */
+let T = Date.now(), NOW = Date.now(), anim = null, nightT = 0;
+// de la sortie du port jusqu'à la fin des prévisions météo (16 jours)
+const tRange = () => { const t0 = TRACK.length ? TRACK[0].t : NOW, end = METEO ? METEO.grids.large.tEnd : NOW + D; return [t0, Math.max(end, NOW + H)]; };
+function posAt(t) { const last = TRACK[TRACK.length - 1]; return t <= last.t ? along(TRACK, t) : null; } // pas de position inventée dans le futur
+function setT(t, force) {
+  const [a, b] = tRange(); T = Math.min(Math.max(t, a), b);
+  const sl = $('slider'); sl.value = Math.round((T - a) / (b - a) * 10000);
+  document.documentElement.style.setProperty('--now', `${(Math.min(NOW, b) - a) / (b - a) * 100}%`);
+  const p = posAt(T), live = Math.abs(T - NOW) < 2 * 60e3, past = T <= NOW;
+  if (live || !p || !past) ghostMk.remove(); else { ghostMk.setLngLat([p.lon, p.lat]).setRotation(p.hdg ?? p.cog ?? 0); if (mapReady && !ghostMk._map) ghostMk.addTo(map); }
+  const at = p || S?.last, w = at && sample(at.lat, at.lon, T);
+  const lab = $('tllabel'); lab.textContent = '';
+  const bEl = document.createElement('b'); bEl.textContent = `${fW.format(T)} ${fHM.format(T)}`;
+  const el = T - TRACK[0].t, eh = Math.floor(el / H);
+  const sea = el > 0 ? ` · ${Math.floor(eh / 24)} j ${String(eh % 24).padStart(2, '0')} h ${String(Math.floor(el / 60e3) % 60).padStart(2, '0')} min de mer` : '';
+  if (mapReady && map.getSource('night') && Math.abs((nightT || 0) - T) > 10 * 60e3) { nightT = T; map.getSource('night').setData(nightPoly(T)); }
+  lab.append(bEl, sea, ` · ${live ? 'maintenant' : past ? 'trace réelle' : 'prévision météo au dernier point'}${p && past && !live ? ` · ${f1.format(p.sog || 0)} nd` : ''}${w ? ` · vent ${f0.format(w.tws)} nd ${card(w.twd)}` : ''}`);
+  drawWx(T); drawWxPanel();
+}
+$('slider').addEventListener('input', e => { stop(); const [a, b] = tRange(); setT(a + (b - a) * e.target.value / 10000); });
+function stop() { if (anim) cancelAnimationFrame(anim.raf); anim = null; $('play').setAttribute('aria-pressed', 'false'); $('playicon').setAttribute('d', 'M7 5l12 7-12 7z'); }
+function run(from, to, seconds) { stop(); const rate = (to - from) / (seconds * 1000); let prev = performance.now(); setT(from);
+  anim = { raf: 0 }; $('play').setAttribute('aria-pressed', 'true'); $('playicon').setAttribute('d', 'M7 5h3.5v14H7zM13.5 5H17v14h-3.5z');
+  const tick = now => { if (!anim) return; const nt = T + rate * (now - prev); prev = now; if (nt >= to) { setT(to); stop(); return; } setT(nt); anim.raf = requestAnimationFrame(tick); };
+  anim.raf = requestAnimationFrame(tick); }
+$('play').addEventListener('click', () => { if (anim) return stop(); const [, b] = tRange(); run(T >= b - H ? NOW : T, b, 40); });
+$('replay').addEventListener('click', () => { const [a] = tRange(); const last = TRACK[TRACK.length - 1];
+  const pts = TRACK; const b = new maplibregl.LngLatBounds(); pts.forEach(p => b.extend([p.lon, p.lat]));
+  map.fitBounds(b, { padding: pad(), duration: 0, maxZoom: 13 }); run(a, Math.max(last.t, NOW), 12); });
+
+/* ---------- Panneau ---------- */
+function drawWxPanel() {
+  if (wxMode === 'off' || !METEO) return;
+  const p = posAt(T) || S?.last; if (!p) return; const w = sample(p.lat, p.lon, T); if (!w) return;
+  $('wxh').textContent = `${T > NOW + 2 * 60e3 ? 'Météo au dernier point' : 'Météo au bateau'} · ${fdt(T)}${Math.abs(T - NOW) < 2 * 60e3 ? '' : T > NOW ? ' (prévision)' : ''}`;
+  const kv = $('wxkv'); kv.textContent = '';
+  const row = (k, v) => { const dt = document.createElement('dt'); dt.textContent = k; const dd = document.createElement('dd'); dd.textContent = v; kv.append(dt, dd); };
+  row('Vent', `${f0.format(w.tws)} nd · ${card(w.twd)} (${Math.round(w.twd)}°)`);
+  row('Rafales', `${f0.format(w.gust)} nd`);
+  row('Vagues', w.wave != null ? `${f1.format(w.wave)} m · ${f0.format(w.wavep)} s · ${card(w.waved)}` : '—');
+  if (w.beyond) row('Modèle', 'au-delà de 16 jours : dernière prévision prolongée');
+}
+function drawPanel() {
+  const now = NOW, last = S.last, moving = last.sog >= .5;
+  $('last').textContent = `Dernier point ${ago(now - last.t)} · ${fdt(last.t)}`;
+  $('day').textContent = S.day ? `Jour ${S.day}` : '';
+  $('sog').innerHTML = unit(f1.format(last.sog), 'nd');
+  $('cog').innerHTML = moving && last.cog != null ? unit(Math.round(last.cog) + '°', card(last.cog)) : '—';
+  const left = ROUTE?.courte?.milles; $('left').innerHTML = left != null ? unit(f0.format(left), 'milles') : '—';
+  $('avg').innerHTML = S.avg ? unit(f1.format(S.avg), 'nd') : '—';
+  $('done').innerHTML = unit(fnm(S.done), 'milles');
+  const eta = S.avg && S.avg >= 1 && left != null ? now + left / S.avg * H : null; // distance de la route la plus courte ÷ moyenne 24 h
+  $('eta').textContent = eta ? `${fD.format(eta)}, ${new Date(eta).getHours()} h` : '—';
+  $('pos').textContent = dm(last); $('ptime').textContent = fdt(last.t);
+  $('src').textContent = last.src === 'a' ? `AIS · ${last.via === 'openwaters' ? 'Open Waters' : 'MarineTraffic'}` : `Balise Garmin${S.interval ? ` · toutes les ${Math.round(S.interval / H)} h` : ''}`;
+  $('dep').textContent = `Quinta do Lorde · ${fdt(TRACK[0].t)} (AIS)`;
+  // route la plus courte
+  const rk = $('routekv'); rk.textContent = ''; $('routesec').hidden = !ROUTE?.courte;
+  if (ROUTE?.courte) {
+    const row = (k, v, key) => { const dt = document.createElement('dt'); dt.textContent = k; const dd = document.createElement('dd');
+      if (key) { const i = document.createElement('i'); i.style.background = 'repeating-linear-gradient(90deg,#b38b36 0 5px,transparent 5px 8px)'; dd.append(i); }
+      dd.append(v); rk.append(dt, dd); };
+    row('Plus courte', `${f0.format(ROUTE.courte.milles)} milles`, true);
+    row('Ligne droite', `${f0.format(ROUTE.directe_milles)} milles`);
+    row('Marge aux côtes', `${ROUTE.marge_cotes_milles} milles`);
+    row('Calculée', `${fdt(Date.parse(ROUTE.generated))} · depuis le point de ${fHM.format(Date.parse(ROUTE.start.t))}`);
+  }
+  // étapes
+  const ol = $('legs'); ol.textContent = '';
+  S.legs.forEach((l, i) => { const li = document.createElement('li'); const n = document.createElement('div'); n.className = 'i'; n.textContent = i + 1;
+    const a = document.createElement('div'); a.className = 'n'; a.textContent = `${l.from} → ${l.to}`;
+    const d = document.createElement('div'); d.className = 'd num';
+    d.textContent = `${l.live ? `depuis le ${fdt(l.pts[0].t)}` : range(l.pts[0].t, l.pts[l.pts.length - 1].t)} · ${fnm(l.dist)} milles · ${dur(l.dur)} · ${f1.format(l.avg)} nd`;
+    li.append(n, a, d); ol.append(li); });
+  const L = [...S.legs].reverse().find(l => l.pts.length >= 2); $('chartsec').hidden = !L;
+  if (L) { $('charth').textContent = L.live ? 'Vitesse · étape en cours (nœuds)' : `Vitesse · étape ${S.legs.indexOf(L) + 1} (nœuds)`; drawChart(L.pts); }
+}
+
+/* ---------- Profil de vitesse (ligne colorée comme la trace) ---------- */
+function drawChart(pts) {
+  const box = $('chart'), tip = $('tip'); box.querySelectorAll('svg').forEach(s => s.remove());
+  const W = Math.max(220, box.clientWidth || 300), Hh = 132, m = { l: 24, r: 34, t: 12, b: 20 };
+  const t0 = pts[0].t, t1 = pts[pts.length - 1].t, vmax = Math.max(8, Math.ceil(Math.max(...pts.map(p => p.sog)) / 2) * 2);
+  const X = t => m.l + (t - t0) / (t1 - t0 || 1) * (W - m.l - m.r), Y = v => Hh - m.b - (v / vmax) * (Hh - m.t - m.b);
+  const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', `0 0 ${W} ${Hh}`); svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', `Vitesse de ${f1.format(Math.min(...pts.map(p => p.sog)))} à ${f1.format(Math.max(...pts.map(p => p.sog)))} nœuds`);
+  const short = t1 - t0 < 36 * H, tf = t => short ? fHM.format(t) : fD.format(t);
+  let g = '';
+  for (let v = 0; v <= vmax; v += 4) { g += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}" stroke="#e5dfd4"/><text x="${m.l - 6}" y="${Y(v) + 3.5}" text-anchor="end" font-size="10" fill="#93959a">${v}</text>`; }
+  [t0, t0 + (t1 - t0) / 2, t1].forEach((t, i) => { g += `<text x="${X(t)}" y="${Hh - 4}" text-anchor="${['start', 'middle', 'end'][i]}" font-size="10" fill="#93959a">${tf(t)}</text>`; });
+  for (let i = 1; i < pts.length; i++) g += `<line x1="${X(pts[i - 1].t).toFixed(1)}" y1="${Y(pts[i - 1].sog).toFixed(1)}" x2="${X(pts[i].t).toFixed(1)}" y2="${Y(pts[i].sog).toFixed(1)}" stroke="${css(rampColor(RAMPS.speed, pts[i].sog))}" stroke-width="2.5" stroke-linecap="round"/>`;
+  const lp = pts[pts.length - 1];
+  g += `<circle cx="${X(lp.t)}" cy="${Y(lp.sog)}" r="4" fill="${css(rampColor(RAMPS.speed, lp.sog))}" stroke="#faf8f4" stroke-width="2"/><text x="${X(lp.t) + 8}" y="${Y(lp.sog) + 4}" font-size="11" font-weight="600" fill="#23262a">${f1.format(lp.sog)}</text>`;
+  g += `<line id="xh" y1="${m.t}" y2="${Hh - m.b}" stroke="#23262a" opacity="0"/><circle id="xd" r="4" fill="#23262a" stroke="#faf8f4" stroke-width="2" opacity="0"/><rect id="hit" x="${m.l}" y="0" width="${W - m.l - m.r}" height="${Hh}" fill="transparent"/>`;
+  svg.innerHTML = g; box.prepend(svg);
+  const xh = svg.querySelector('#xh'), xd = svg.querySelector('#xd'), hit = svg.querySelector('#hit');
+  const show = e => { const r = svg.getBoundingClientRect(), x = (e.clientX - r.left) * W / r.width; let k = 0, bd = 1e9;
+    pts.forEach((p, i) => { const d = Math.abs(X(p.t) - x); if (d < bd) { bd = d; k = i; } }); const p = pts[k];
+    xh.setAttribute('x1', X(p.t)); xh.setAttribute('x2', X(p.t)); xh.setAttribute('opacity', .35); xd.setAttribute('cx', X(p.t)); xd.setAttribute('cy', Y(p.sog)); xd.setAttribute('opacity', 1);
+    tip.textContent = ''; const s = document.createElement('strong'); s.textContent = `${f1.format(p.sog)} nd`; const sp = document.createElement('span'); sp.textContent = fdt(p.t); tip.append(s, sp);
+    tip.style.left = Math.min(r.width - 60, Math.max(60, X(p.t) * r.width / W)) + 'px'; tip.style.opacity = 1; };
+  const hide = () => { xh.setAttribute('opacity', 0); xd.setAttribute('opacity', 0); tip.style.opacity = 0; };
+  hit.addEventListener('pointermove', show); hit.addEventListener('pointerdown', show); hit.addEventListener('pointerleave', hide); hit.addEventListener('pointercancel', hide);
+  const tb = $('charttable'); tb.textContent = '';
+  pts.forEach(p => { const tr = document.createElement('tr'), a = document.createElement('td'), b = document.createElement('td'); a.textContent = fdt(p.t); b.textContent = `${f1.format(p.sog)} nœuds`; tr.append(a, b); tb.append(tr); });
+}
+
+/* ---------- Démarrage ---------- */
+$('recenter').addEventListener('click', () => { if (S) map.easeTo({ center: [S.last.lon, S.last.lat], zoom: Math.max(map.getZoom(), 11), padding: pad(), duration: 700 }); });
+$('overview').addEventListener('click', () => overview(true));
+sideMQ.addEventListener('change', () => { layout(); if (S) overview(false); });
+window.addEventListener('resize', () => { layout(); const L = S && [...S.legs].reverse().find(l => l.pts.length >= 2); if (L) drawChart(L.pts); });
+
+async function refresh(first) {
+  await loadAll(); if (!TRACK.length) return;
+  NOW = Date.now(); S = stats(NOW); drawPanel(); layout();
+  if (mapReady) { drawMapData(); if (first) focusBoat(false); }
+  if (first) { setT(NOW, true); setWxMode(wxMode); $('wxseg').hidden = wxMode === 'off'; } else if (!anim) setT(T);
+}
+layout(); refresh(true);
+document.fonts?.ready.then(() => layout());
+setInterval(() => refresh(false), 5 * 60e3);
+setInterval(() => { if (S) $('last').textContent = `Dernier point ${ago(Date.now() - S.last.t)} · ${fdt(S.last.t)}`; }, 60e3);
+// une carte ouverte dans un onglet caché ne se dessine pas : on la redessine quand l'onglet redevient visible
+document.addEventListener('visibilitychange', () => { if (!document.hidden && window.map?.resize) { map.resize(); map.triggerRepaint(); } });
