@@ -53,7 +53,9 @@ const speedExpr = ['interpolate', ['linear'], ['get', 'sog'], ...RAMPS.speed.sto
 let TRACK = [], ROUTE = null, METEO = null, S = null;
 const json = u => fetch(u, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
 async function loadAll() {
-  const [trk, ais, route, meteo] = await Promise.all(['track.json', 'ais.json', 'route.json', 'meteo.json'].map(json));
+  const [trk, ais0, route, meteo, prive] = await Promise.all(['track.json', 'ais.json', 'route.json', 'meteo.json', 'ais_prive.json'].map(json));
+  // ais_prive.json (trace MarineTraffic complète) n'existe que sur l'ordinateur local : jamais publié
+  const ais = { points: [...(ais0?.points || []), ...(prive?.points || [])].filter((p, i, a) => a.findIndex(q => q[0] === p[0]) === i) };
   const pts = [];
   (ais?.points || []).forEach(p => pts.push({ t: Date.parse(p[0]), lat: p[1], lon: p[2], sog: p[3], cog: p[4], src: 'a', via: p[5] || 'marinetraffic' }));
   (trk?.points || []).forEach(p => pts.push({ t: Date.parse(p[0]), lat: p[1], lon: p[2], sog: p[3], cog: p[4], src: 'g' }));
