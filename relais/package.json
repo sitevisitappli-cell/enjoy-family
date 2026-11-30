@@ -1,0 +1,10 @@
+{
+  "name": "enjoy-family-relais",
+  "private": true,
+  "scripts": {
+    "deploy": "wrangler deploy"
+  },
+  "devDependencies": {
+    "wrangler": "^4.169.1"
+  }
+}
