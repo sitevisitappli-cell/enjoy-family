@@ -55,7 +55,7 @@ const speedExpr = ['interpolate', ['linear'], ['get', 'sog'], ...RAMPS.speed.sto
 /* ---------- Données ---------- */
 let TRACK = [], ROUTE = null, METEO = null, S = null, LIVE = [];
 // relais Cloudflare pour lire la balise Garmin depuis la page (le site Garmin l'interdit en direct) ; vide = pas de relais
-const LIVE_GARMIN = '';
+const LIVE_GARMIN = 'https://enjoy-family-relais.enjoy-family-relais.workers.dev/';
 const json = u => fetch(u, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
 async function loadAll() {
   const [trk, ais0, route, meteo, prive] = await Promise.all(['track.json', 'ais.json', 'route.json', 'meteo.json', 'ais_prive.json'].map(json));
@@ -260,11 +260,14 @@ function drawMapData() {
 /* Position estimée : depuis le dernier point reçu, à la vitesse et au cap moyens récents.
    Recalée à chaque nouveau point (balise toutes les 4 h, AIS dès qu'il capte). Pas d'estimation au-delà de 24 h. */
 function estimate(now) {
-  if (!S) return null; const last = S.last, dt = (now - last.t) / H; if (dt < 5 / 60 || dt > 24) return null;
-  // fenêtre : la dernière heure si l'AIS est dense, sinon les 4,5 dernières heures (deux points de balise)
-  let w = TRACK.filter(p => p.t >= last.t - H); if (w.length < 3 || last.t - w[0].t < 30 * 60e3) w = TRACK.filter(p => p.t >= last.t - 4.5 * H);
-  let sog = last.sog, cog = last.cog;
-  if (w.length >= 2 && last.t - w[0].t >= 30 * 60e3) { let d = 0; for (let k = 1; k < w.length; k++) d += nm(w[k - 1], w[k]); sog = d / ((last.t - w[0].t) / H); cog = brg(w[0], last); }
+  if (!S) return null; const last = S.last, dt = (now - last.t) / H; if (dt < 1 / 60 || dt > 24) return null;
+  const prev = TRACK.length > 1 ? TRACK[TRACK.length - 2] : null;
+  // cap : celui du dernier point reçu (sinon la direction entre les deux derniers points)
+  let cog = last.cog != null && last.sog >= .5 ? last.cog : (prev ? brg(prev, last) : null);
+  // vitesse : moyenne des 15 dernières minutes si l'AIS est dense, sinon entre les deux derniers points, sinon la vitesse du dernier point
+  let sog = last.sog, w = TRACK.filter(p => p.t >= last.t - 15 * 60e3);
+  if (w.length >= 3) { let d = 0; for (let k = 1; k < w.length; k++) d += nm(w[k - 1], w[k]); sog = d / ((last.t - w[0].t) / H); }
+  else if (prev && last.t - prev.t > 10 * 60e3) sog = nm(prev, last) / ((last.t - prev.t) / H);
   if (!sog || sog < .5 || cog == null) return null;
   return { ...move(last, cog, sog * dt), sog, cog, from: last.t };
 }
@@ -287,7 +290,7 @@ function tickNext() {
   const t = $('nexttxt'); t.textContent = '';
   if (rem > 0) { const hh = Math.floor(rem / H), mm = Math.floor(rem / 60e3) % 60, ss = Math.floor(rem / 1000) % 60, b = document.createElement('b');
     const small = body.classList.contains('sheet');
-    b.textContent = small ? `${hh}:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}` : `${hh} h ${String(mm).padStart(2, '0')} min ${String(ss).padStart(2, '0')} s`;
+    b.textContent = small ? `${hh} h ${String(mm).padStart(2, '0')}` : `${hh} h ${String(mm).padStart(2, '0')} min`; // sans les secondes
     t.append(small ? 'Mise à jour dans ' : 'Mise à jour de la position dans ', b); }
   else { const b = document.createElement('b'); b.textContent = fHM.format(next); t.append(body.classList.contains('sheet') ? 'Mise à jour attendue ' : 'Mise à jour de la position attendue à ', b); }
 }
