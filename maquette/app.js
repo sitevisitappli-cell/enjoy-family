@@ -272,7 +272,7 @@ function drawEstimate() {
   return e;
 }
 setInterval(drawEstimate, 5000);
-// décompte jusqu'au prochain point attendu de la balise Garmin (intervalle mesuré, 4 h par défaut)
+// décompte jusqu'à la prochaine mise à jour de position (prochain point attendu de la balise, intervalle mesuré, 4 h par défaut)
 function tickNext() {
   const box = $('next'), g = TRACK.filter(p => p.src === 'g'); if (!g.length) { box.hidden = true; return; }
   const iv = (S && S.interval) || 4 * H, next = g[g.length - 1].t + iv, rem = next - Date.now(), frac = Math.min(1, Math.max(0, 1 - rem / iv));
@@ -281,8 +281,8 @@ function tickNext() {
   if (rem > 0) { const hh = Math.floor(rem / H), mm = Math.floor(rem / 60e3) % 60, ss = Math.floor(rem / 1000) % 60, b = document.createElement('b');
     const small = body.classList.contains('sheet');
     b.textContent = small ? `${hh}:${String(mm).padStart(2, '0')}:${String(ss).padStart(2, '0')}` : `${hh} h ${String(mm).padStart(2, '0')} min ${String(ss).padStart(2, '0')} s`;
-    t.append(small ? 'Garmin dans ' : 'Balise Garmin dans ', b); }
-  else { const b = document.createElement('b'); b.textContent = fHM.format(next); t.append(body.classList.contains('sheet') ? 'Garmin attendu ' : 'Balise Garmin : point attendu à ', b); }
+    t.append(small ? 'Mise à jour dans ' : 'Mise à jour de la position dans ', b); }
+  else { const b = document.createElement('b'); b.textContent = fHM.format(next); t.append(body.classList.contains('sheet') ? 'Mise à jour attendue ' : 'Mise à jour de la position attendue à ', b); }
 }
 setInterval(tickNext, 1000);
 function focusBoat(anim) { if (!S) return; const e = estimate(Date.now()) || S.last; map.easeTo({ center: [e.lon, e.lat], zoom: 9.5, padding: pad(), duration: anim ? 700 : 0 }); }

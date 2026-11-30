@@ -433,4 +433,4 @@ Ces ajouts sont dans la maquette ([maquette/index.html](maquette/index.html) et 
   - prévenir l'équipage pour l'intervalle de la balise (10 à 30 min).
 
 - **Position estimée (ajout du 30 nov., à la demande) :** entre deux vrais points, un bateau en tirets dorés avance tout seul depuis le dernier point reçu. Il utilise la vitesse et le cap moyens de la dernière heure d'AIS, ou des deux derniers points de la balise. Il se recale à chaque nouveau point, n'est pas estimé au-delà de 24 h et figure dans le panneau (ligne « Estimée »).
-- **Décompte :** une pastille en haut de la carte indique le temps restant avant le prochain point de la balise Garmin (intervalle mesuré, 4 h par défaut). Le point apparaît ensuite sur la page au prochain passage de la tâche automatique (15 min au plus).
+- **Décompte « Mise à jour de la position » :** une pastille en haut de la carte indique le temps restant avant le prochain point de la balise Garmin (intervalle mesuré, 4 h par défaut). Le point apparaît ensuite sur la page au prochain passage de la tâche automatique (15 min au plus).
