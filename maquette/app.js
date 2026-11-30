@@ -56,9 +56,13 @@ const speedExpr = ['interpolate', ['linear'], ['get', 'sog'], ...RAMPS.speed.sto
 let TRACK = [], ROUTE = null, METEO = null, S = null, LIVE = [];
 // relais Cloudflare pour lire la balise Garmin depuis la page (le site Garmin l'interdit en direct) ; vide = pas de relais
 const LIVE_GARMIN = 'https://enjoy-family-relais.enjoy-family-relais.workers.dev/';
-const json = u => fetch(u, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
+// ?t=… : GitHub Pages garde sinon une copie des fichiers jusqu'à 10 min sur ses serveurs
+const json = u => fetch(`${u}?t=${Date.now()}`, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
+let meteoAt = 0;
 async function loadAll() {
-  const [trk, ais0, route, meteo, prive] = await Promise.all(['track.json', 'ais.json', 'route.json', 'meteo.json', 'ais_prive.json'].map(json));
+  const wantMeteo = !METEO || Date.now() - meteoAt > 30 * 60e3;
+  const [trk, ais0, route, meteo, prive] = await Promise.all(['track.json', 'ais.json', 'route.json', wantMeteo ? 'meteo.json' : null, 'ais_prive.json'].map(f => f ? json(f) : null));
+  if (meteo) meteoAt = Date.now();
   // ais_prive.json (trace MarineTraffic complète) n'existe que sur l'ordinateur local : jamais publié
   const ais = { points: [...(ais0?.points || []), ...(prive?.points || [])].filter((p, i, a) => a.findIndex(q => q[0] === p[0]) === i) };
   const pts = [];
@@ -165,14 +169,15 @@ function pointInfo(lat, lon) { const lines = [dm({ lat, lon })]; const w = METEO
   if (w) { lines.push(`Vent ${f0.format(w.tws)} nd ${card(w.twd)} · rafales ${f0.format(w.gust)} nd`);
     if (w.swell != null) lines.push(`Houle ${f1.format(w.swell)} m · ${f0.format(w.swellp)} s · ${card(w.swelld)}`); }
   return lines; }
+const infoPop = new maplibregl.Popup({ closeButton: false, offset: 10 }); // une seule fiche à la fois
 map.on('mousemove', e => { const c = $('coords'); if (!c) return; c.textContent = '';
+  if (infoPop.isOpen() || (mapReady && map.queryRenderedFeatures(e.point, { layers: ['tpts-hit'] }).length)) return; // fiche ouverte ou point survolé : pas d'étiquette
   pointInfo(e.lngLat.lat, e.lngLat.lng).forEach((t, i) => { const d = document.createElement(i ? 'div' : 'b'); d.textContent = t; c.append(d); });
   const x = e.originalEvent.clientX, y = e.originalEvent.clientY; c.style.left = Math.min(x + 16, innerWidth - c.offsetWidth - 8) + 'px'; c.style.top = Math.max(y - c.offsetHeight - 12, 8) + 'px'; });
 map.on('mouseout', () => { const c = $('coords'); if (c) c.textContent = ''; });
-const tapPop = new maplibregl.Popup({ closeButton: false, offset: 8, className: 'tap' });
 map.on('click', e => { if (matchMedia('(hover: hover)').matches) return; if (map.queryRenderedFeatures(e.point, { layers: ['tpts-hit'] }).length) return;
   const el = document.createElement('div'); el.className = 'pop'; pointInfo(e.lngLat.lat, e.lngLat.lng).forEach((t, i) => { const d = document.createElement(i ? 'div' : 'b'); d.textContent = t; el.append(d); });
-  tapPop.setLngLat(e.lngLat).setDOMContent(el).addTo(map); });
+  infoPop.setLngLat(e.lngLat).setDOMContent(el).addTo(map); });
 window.map = map;
 
 function icon(name, draw, size = 40) { const c = document.createElement('canvas'); c.width = c.height = size; const x = c.getContext('2d'); draw(x, size);
@@ -232,11 +237,10 @@ map.on('load', () => {
     layout: { 'icon-image': ['step', ['get', 'sog'], 'ef-chev0', 2, 'ef-chev2', 4, 'ef-chev4', 6, 'ef-chev6', 8, 'ef-chev8', 10, 'ef-chev10'], 'icon-rotate': ['get', 'cog'],
       'icon-rotation-alignment': 'map', 'icon-allow-overlap': true, 'icon-size': ['interpolate', ['linear'], ['zoom'], 9, .7, 14, 1.1] } });
   map.addLayer({ id: 'tpts-hit', type: 'circle', source: 'tpts', paint: { 'circle-radius': 10, 'circle-opacity': 0 } });
-  const pop = new maplibregl.Popup({ closeButton: false, offset: 10 });
   map.on('click', 'tpts-hit', e => { const p = e.features[0].properties, el = document.createElement('div'); el.className = 'pop';
     const b = document.createElement('b'); b.textContent = fdt(p.t); const d = document.createElement('div');
     d.textContent = `${f1.format(p.sog)} nd · ${p.cog != null && p.sog >= .5 ? Math.round(p.cog) + '°' : '—'} · ${p.src === 'a' ? 'AIS' : 'balise'}`;
-    el.append(b, d); pop.setLngLat(e.lngLat).setDOMContent(el).addTo(map); });
+    el.append(b, d); $('coords').textContent = ''; infoPop.setLngLat(e.lngLat).setDOMContent(el).addTo(map); });
   map.on('mouseenter', 'tpts-hit', () => map.getCanvas().style.cursor = 'pointer');
   map.on('mouseleave', 'tpts-hit', () => map.getCanvas().style.cursor = '');
   destMk.addTo(map); boatMk.addTo(map);
@@ -589,7 +593,7 @@ async function checkVersion() {
 checkVersion(); setInterval(checkVersion, 5 * 60e3);
 layout(); refresh(true);
 document.fonts?.ready.then(() => layout());
-setInterval(() => refresh(false), 5 * 60e3);
+setInterval(() => refresh(false), 60e3); // positions relues chaque minute
 // voyant : vert si le dernier point a moins de 20 min, jaune moins de 6 h, gris au-delà
 function liveDot() { if (!S) return; const age = Date.now() - S.last.t; $('livedot').className = 'dot' + (age < 20 * 60e3 ? ' live' : age < 6 * H ? ' recent' : ''); }
 setInterval(() => { if (S) { $('last').textContent = `Dernier point ${ago(Date.now() - S.last.t)} · ${fdt(S.last.t)}`; liveDot(); } }, 60e3);
