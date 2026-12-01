@@ -36,9 +36,9 @@ body.side .ctrls{right:calc(var(--side-w) + 12px + var(--sar))}
 .btn:hover{background:#fff}
 .btn[aria-pressed="true"]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
 .btn svg{width:20px;height:20px}
-.seg{display:flex;background:rgba(250,248,244,.96);border:1px solid var(--hair);border-radius:12px;padding:3px;gap:2px;box-shadow:0 2px 10px rgba(35,38,42,.08)}
+.seg{display:flex;flex-direction:column;min-width:96px;background:rgba(250,248,244,.96);border:1px solid var(--hair);border-radius:12px;padding:3px;gap:2px;box-shadow:0 2px 10px rgba(35,38,42,.08)}
 .seg[hidden]{display:none}
-.seg button{border:0;background:transparent;color:var(--ink2);font-size:13px;padding:0 12px;min-height:38px;border-radius:9px;cursor:pointer;touch-action:manipulation}
+.seg button{border:0;background:transparent;color:var(--ink2);font-size:13px;padding:0 12px;min-height:34px;border-radius:9px;cursor:pointer;touch-action:manipulation;text-align:left}
 .seg button[aria-pressed="true"]{background:var(--ink);color:var(--bg)}
 
 .mock{position:fixed;z-index:6;top:calc(16px + var(--sat));left:50%;transform:translateX(-50%);
@@ -192,6 +192,22 @@ body.sheet .card .v{font-size:20px}
 .tip strong{font-weight:700}
 .tip span{opacity:.75;margin-left:6px}
 
+/* unités */
+.useg{padding:2px;gap:0}
+.useg button{border:0;background:transparent;color:rgba(255,255,255,.78);font:600 11.5px Inter,system-ui,sans-serif;padding:2px 8px;border-radius:999px;cursor:pointer;touch-action:manipulation}
+.useg button[aria-pressed="true"]{background:#fff;color:#0f2a44}
+/* prévision sur la route */
+.sub{font-size:11.5px;color:#6b7280;margin:-4px 0 8px}
+#fcunit{margin:8px 0 0}
+.fct{width:100%;border-collapse:collapse;font-size:12.5px;color:#0f2a44}
+.fct th{font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;color:#6b7280;font-weight:650;text-align:right;padding:0 0 5px}
+.fct td{text-align:right;padding:5px 0;border-top:1px solid #efe9df;white-space:nowrap}
+.fct th:first-child,.fct td.q{text-align:left;color:#6b7280}
+.fct td i{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:5px;vertical-align:1px}
+/* distance par jour */
+#dayschart svg{display:block;width:100%;height:120px;overflow:visible}
+.rec{margin-top:12px}
+
 /* horloges, soleil, lune */
 .clocks{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center}
 .clk{border-radius:12px;padding:8px 4px 7px;background:#f6f3ec}
@@ -265,6 +281,10 @@ body.sheet .card .v{font-size:20px}
 .dark .maplibregl-ctrl-attrib,.dark .maplibregl-ctrl-attrib.maplibregl-compact{background:rgba(18,28,39,.92);color:var(--ink2)}
 .dark .maplibregl-ctrl-attrib a{color:var(--ink2)}
 .dark .maplibregl-ctrl-attrib-button{filter:invert(1)}
+.dark .sub,.dark .fct th,.dark .fct td.q{color:#93a0ae}
+.dark .fct{color:var(--ink)}
+.dark .fct td{border-top-color:#22303f}
+.dark .useg button[aria-pressed="true"]{background:#e6ebf1;color:#0d1620}
 </style>
 </head>
 <body>
@@ -286,6 +306,9 @@ body.sheet .card .v{font-size:20px}
   <div class="seg" id="wxseg" role="group" aria-label="Calque météo" hidden>
     <button type="button" data-wx="wind" aria-pressed="false">Vent</button>
     <button type="button" data-wx="swell" aria-pressed="false">Houle</button>
+    <button type="button" data-wx="current" aria-pressed="false">Courant</button>
+    <button type="button" data-wx="rain" aria-pressed="false">Pluie</button>
+    <button type="button" data-wx="pressure" aria-pressed="false">Pression</button>
   </div>
 </div>
 
@@ -322,10 +345,11 @@ body.sheet .card .v{font-size:20px}
       <div class="chips">
         <span class="chip num"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg><span id="seatime"></span></span>
         <span class="chip num"><span class="dot" id="livedot"></span><span id="last"></span></span>
+        <span class="chip useg" id="useg" role="group" aria-label="Unités"><button type="button" data-u="nm">nœuds · milles</button><button type="button" data-u="km">km/h · km</button></span>
       </div>
       <div class="prog" id="prog">
         <div class="prog-bar"><div class="prog-fill" id="progfill"></div><span class="prog-end"></span><svg class="prog-boat" id="progboat" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M11 2.5v13.2H4.6L11 2.5z"/><path d="M12.6 5.2l6 10.5h-6V5.2z" opacity=".85"/><path d="M2.5 17.2h19l-2.4 3.6H4.9l-2.4-3.6z"/></svg></div>
-        <div class="prog-ends num"><span><b id="progdone"></b> milles</span><span class="pct" id="progpct"></span><span><b id="progleft"></b> restants</span></div>
+        <div class="prog-ends num"><span><b id="progdone"></b> <span class="du">milles</span></span><span class="pct" id="progpct"></span><span><b id="progleft"></b> restants</span></div>
       </div>
     </div>
     <div class="peek">
@@ -373,6 +397,13 @@ body.sheet .card .v{font-size:20px}
       <dl class="kv num" id="wxkv"></dl>
     </div>
 
+    <div class="sec" id="fcsec" hidden>
+      <div class="h2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 18c3-2 5-2 8 0s5 2 8 0"/><path d="M12 3v9"/><path d="M8.5 8.5L12 12l3.5-3.5"/></svg>Sur la route · 3 jours</div>
+      <div class="sub" id="fcsub"></div>
+      <table class="fct num" id="fctable"></table>
+      <div class="sub" id="fcunit"></div>
+    </div>
+
     <div class="sec" id="routesec" hidden>
       <div class="h2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-dasharray="3 3" aria-hidden="true"><path d="M4 20C10 18 8 6 20 4"/></svg>Route</div>
       <dl class="kv num" id="routekv"></dl>
@@ -382,6 +413,13 @@ body.sheet .card .v{font-size:20px}
       <div class="h2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l5-6 4 3 6-8"/><path d="M3 21h18"/></svg><span id="charth">Vitesse · étape en cours (nœuds)</span></div>
       <div class="chart" id="chart"><div class="tip" id="tip"></div></div>
       <div class="sr"><table id="charttable"></table></div>
+    </div>
+
+    <div class="sec" id="dayssec" hidden>
+      <div class="h2"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 20V10M10 20V5M15 20v-7M20 20V8"/></svg>Distance par jour</div>
+      <div class="chart" id="dayschart"><div class="tip" id="daystip"></div></div>
+      <div class="sr"><table id="daystable"></table></div>
+      <dl class="kv num rec" id="reckv"></dl>
     </div>
 
     <div class="sec">

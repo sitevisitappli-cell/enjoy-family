@@ -1,6 +1,9 @@
 // Télécharge les prévisions Open-Meteo sur deux grilles et écrit maquette/meteo.json
-//  - « large » : couloir Madère → Martinique, maille 1,5°, vent 16 j et vagues ~10 j, pas de 3 h
-//  - « fine »  : ±2,5° autour du bateau, maille 0,25°, 3 jours, pas de 3 h
+//  - « large » : couloir Madère → Martinique, maille 1,5°, 14 j (vagues et courants ~10 j), pas de 3 h
+//  - « fine »  : ±1° autour du bateau, maille 0,1°, 3 jours, pas horaire
+// Variables : vent, rafales, température de l'air, pluie, nuages, pression (API forecast) ;
+// vagues, houle, température de l'eau, courants (API marine). 7 et 9 variables par appel :
+// sous le seuil de 10 au-delà duquel Open-Meteo compte un appel double.
 // Usage : node outils/meteo_grille.mjs [lat] [lon]   (centre de la grille fine, sinon dernier point connu)
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -59,9 +62,9 @@ async function grid(name, g) {
   }
   const common = g.hourly ? { timeformat: 'unixtime' } : { timeformat: 'unixtime', temporal_resolution: 'hourly_3' };
   const wind = await fetchChunked('https://api.open-meteo.com/v1/forecast',
-    { ...common, hourly: 'wind_speed_10m,wind_direction_10m,wind_gusts_10m', wind_speed_unit: 'kn', forecast_days: g.days }, lats, lons);
+    { ...common, hourly: 'wind_speed_10m,wind_direction_10m,wind_gusts_10m,temperature_2m,precipitation,cloud_cover,pressure_msl', wind_speed_unit: 'kn', forecast_days: g.days }, lats, lons);
   const wave = await fetchChunked('https://marine-api.open-meteo.com/v1/marine',
-    { ...common, hourly: 'wave_height,wave_direction,wave_period,swell_wave_height,swell_wave_direction,swell_wave_period', forecast_days: g.waveDays }, lats, lons);
+    { ...common, hourly: 'wave_height,wave_direction,wave_period,swell_wave_height,swell_wave_direction,swell_wave_period,sea_surface_temperature,ocean_current_velocity,ocean_current_direction', forecast_days: g.waveDays }, lats, lons);
 
   const t = wind[0].hourly.time, tw = wave[0].hourly.time;
   const n = lats.length, pack = (arr, k, f) => { const o = new Array(arr[0].hourly[k].length * n);
@@ -70,6 +73,7 @@ async function grid(name, g) {
   return {
     lat0: g.lat0, dlat: g.dlat, nlat: g.nlat, lon0: g.lon0, dlon: g.dlon, nlon: g.nlon,
     t0: t[0], dt: t[1] - t[0], nt: t.length, ntw: tw.length,
+    at: new Date().toISOString(), appels: n * 2, // date du téléchargement et appels consommés (une grille = 2 appels par point)
     ws: pack(wind, 'wind_speed_10m', v => Math.round(v * 10)),
     wg: pack(wind, 'wind_gusts_10m', v => Math.round(v * 10)),
     wd: pack(wind, 'wind_direction_10m', v => Math.round(v)),
@@ -79,6 +83,14 @@ async function grid(name, g) {
     sh: pack(wave, 'swell_wave_height', v => Math.round(v * 10)),
     shd: pack(wave, 'swell_wave_direction', v => Math.round(v)),
     shp: pack(wave, 'swell_wave_period', v => Math.round(v * 10)),
+    // ajouts : -1 = pas de donnée ; décalages pour garder des entiers positifs et courts
+    ta: pack(wind, 'temperature_2m', v => Math.round((v + 50) * 10)),       // (°C + 50) × 10
+    pr: pack(wind, 'precipitation', v => Math.round(v * 10)),               // mm × 10, cumul du pas (1 h ou 3 h)
+    cc: pack(wind, 'cloud_cover', v => Math.round(v)),                      // %
+    ps: pack(wind, 'pressure_msl', v => Math.round((v - 900) * 10)),        // (hPa − 900) × 10
+    st: pack(wave, 'sea_surface_temperature', v => Math.round((v + 50) * 10)), // (°C + 50) × 10
+    cv: pack(wave, 'ocean_current_velocity', v => Math.round(v / 1.852 * 100)), // nœuds × 100 (Open-Meteo donne des km/h)
+    cd: pack(wave, 'ocean_current_direction', v => Math.round(v)),           // ° vers où porte le courant
   };
 }
 

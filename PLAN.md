@@ -444,3 +444,13 @@ Ces ajouts sont dans la maquette ([maquette/index.html](maquette/index.html) et 
 - **Heures (30 nov.) :** bloc « Heures » dans le panneau avec trois horloges : Paris, à bord (fuseau nautique, 1 h par 15° de longitude, qui recule au fil de la traversée) et Le Marin. En dessous, lever et coucher du soleil à la position du bateau (heure de bord, méthode NOAA) et phase de la lune avec son pourcentage d'éclairement.
 - **Mode nuit :** bouton lune dans les boutons de la carte. Par défaut, la page suit le réglage clair ou sombre de l'appareil ; un choix fait avec le bouton est mémorisé. La carte marine est recolorée (clair et sombre inversés, teintes gardées), le panneau, la frise, les boutons et le graphique passent en sombre.
 - **Carte Cap :** la mini-boussole est au-dessus de la valeur (ex. « 223° SSO »).
+
+## 13. Ajouts du 1er décembre (relus en local avant publication)
+
+- **Minuteur Cloudflare :** les tâches planifiées de GitHub ne démarraient pas. Le relais ([relais/worker.js](relais/worker.js)) relance la tâche « Mise à jour du suivi » toutes les 15 min (déclencheur `*/15 * * * *`, jeton GitHub limité au dépôt, droit Actions en écriture, rangé en secret Cloudflare `GH_TOKEN`). La planification GitHub est retirée pour ne pas doubler les appels météo.
+- **Page technique :** `technique.html`, non liée et non référencée : balise, relais, minuteur et passages GitHub, AIS Open Waters, données publiées, estimation du quota Open-Meteo. Elle lit `etat.json`, écrit à chaque passage (publié, jamais versionné).
+- **Météo :** en plus du vent et de la houle, température de l'air, pluie, nuages, pression (API forecast, 7 variables) et température de l'eau, courants (API marine, 9 variables), sans appel supplémentaire. Nouveaux calques Courant (particules), Pluie (nuages en voile gris, pluie en couleur) et Pression (isobares tous les 4 hPa, centres A et D). Bloc « Météo au bateau » toujours affiché.
+- **Sur la route · 3 jours :** vent, rafales, houle et pluie toutes les 12 h aux positions estimées sur la route la plus courte, à la moyenne 24 h (pas de routage).
+- **Distance par jour et records :** barres par jour de mer, meilleure journée, vitesse max, plus forte rafale (modèle). La météo au passage du bateau est archivée dans `meteo_bateau.json` (outils/meteo_bateau.mjs).
+- **Unités :** nœuds et milles, ou km/h et km (bouton dans le bandeau, choix mémorisé).
+- **Correction :** la vue d'ensemble dézoomait jusqu'au monde entier (marge du panneau comptée deux fois).

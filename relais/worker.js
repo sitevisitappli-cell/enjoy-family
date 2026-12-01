@@ -3,6 +3,11 @@
 // ce Worker lit le flux de la balise, n'en garde que l'heure, la position, la vitesse et le cap
 // (jamais le nom du titulaire ni l'IMEI), et renvoie le tout en JSON avec l'en-tête CORS.
 // Réponse mise en cache 30 s pour ne pas solliciter Garmin à chaque visite.
+//
+// Minuteur (toutes les 15 min, voir wrangler.toml) : relance la tâche GitHub « Mise à jour du suivi »
+// (balise, AIS, météo, route, publication), car les tâches planifiées de GitHub ne démarrent pas.
+// Il faut un jeton GitHub limité à ce dépôt (droit « Actions : lecture et écriture »), enregistré
+// comme secret Cloudflare : wrangler secret put GH_TOKEN. Le jeton ne figure jamais dans le code.
 const FEED = 'https://eur-share.explore.garmin.com/Feed/Share/MOFBEF4O2W';
 
 export default {
@@ -31,7 +36,25 @@ export default {
     }
     return res;
   },
+
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil(relancer(env, event.cron));
+  },
 };
+
+async function relancer(env, cron) {
+  if (!env.GH_TOKEN) { console.log('minuteur : pas de jeton GH_TOKEN, rien à relancer'); return; }
+  const r = await fetch(`https://api.github.com/repos/${env.REPO}/actions/workflows/maj.yml/dispatches`, {
+    method: 'POST',
+    headers: {
+      authorization: `Bearer ${env.GH_TOKEN}`, accept: 'application/vnd.github+json',
+      'x-github-api-version': '2022-11-28', 'user-agent': 'enjoy-family-relais/1.0', 'content-type': 'application/json',
+    },
+    body: JSON.stringify({ ref: 'main', inputs: { origine: 'minuteur' } }),
+  });
+  // 204 = tâche lancée ; sinon le message de GitHub apparaît dans les journaux du Worker
+  console.log(`minuteur ${cron} : GitHub ${r.status}${r.status === 204 ? '' : ' ' + (await r.text()).slice(0, 200)}`);
+}
 
 const cors = () => ({ 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET, OPTIONS' });
 const json = (o, status = 200, maxAge = 0) => new Response(JSON.stringify(o), {

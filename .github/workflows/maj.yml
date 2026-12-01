@@ -1,12 +1,19 @@
 # Mise à jour automatique du suivi d'Enjoy Family et publication sur GitHub Pages.
-# Toutes les 15 min : balise Garmin, AIS Open Waters, route la plus courte.
+# Toutes les 15 min : balise Garmin, AIS Open Waters, météo au bateau, route la plus courte.
 # Météo Open-Meteo : grille fine autour du bateau toutes les 6 h, grille large de la traversée à 00 h et 12 h UTC.
+# Le rythme de 15 min vient du minuteur Cloudflare (relais/worker.js) : les tâches planifiées de GitHub
+# (« schedule ») ne démarraient pas. Les garder en plus doublerait les appels météo (quota de 10 000 par jour).
 name: Mise à jour du suivi
+# nom de chaque passage dans GitHub (et sur la page technique) : « minuteur », « manuel » ou le message de l'envoi
+run-name: ${{ github.event_name == 'workflow_dispatch' && format('Mise à jour ({0})', inputs.origine) || github.event.head_commit.message || 'Mise à jour' }}
 
 on:
-  schedule:
-    - cron: "*/15 * * * *"
   workflow_dispatch:
+    inputs:
+      origine:
+        description: "manuel (météo complète) ou minuteur (lancé par Cloudflare toutes les 15 min)"
+        required: false
+        default: manuel
   push:
     branches: [main]
     # tout envoi publie, y compris une simple mise à jour de position (les envois de la tâche elle-même ne relancent rien)
@@ -48,14 +55,20 @@ jobs:
         run: |
           # quota Open-Meteo gratuit : 10 000 appels/jour. Grille fine toutes les 6 h, grille large à 00 h et 12 h UTC (≈ 7 100 appels/jour)
           H=$((10#$(date -u +%H))); M=$((10#$(date -u +%M)))
-          # un envoi de code (push) ne relance pas la météo : seulement les passages planifiés ou un lancement manuel
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ ! -s maquette/meteo.json ] || { [ "${{ github.event_name }}" = "schedule" ] && [ $((H % 12)) -eq 0 ] && [ $M -lt 15 ]; }; then
+          # un envoi de code (push) ne relance pas la météo : seulement les passages du minuteur ou un lancement manuel
+          PLANIF=0; [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.origine }}" = "minuteur" ] && PLANIF=1
+          MANUEL=0; [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "$PLANIF" = 0 ] && MANUEL=1
+          if [ "$MANUEL" = 1 ] || [ ! -s maquette/meteo.json ] || { [ "$PLANIF" = 1 ] && [ $((H % 12)) -eq 0 ] && [ $M -lt 15 ]; }; then
             node outils/meteo_grille.mjs
-          elif [ "${{ github.event_name }}" = "schedule" ] && [ $((H % 6)) -eq 0 ] && [ $M -lt 15 ]; then
+          elif [ "$PLANIF" = 1 ] && [ $((H % 6)) -eq 0 ] && [ $M -lt 15 ]; then
             GRILLES=fine node outils/meteo_grille.mjs
           else
             echo "pas de mise à jour météo à ce passage"
           fi
+
+      - name: Météo au bateau (archive pour les records)
+        continue-on-error: true
+        run: node outils/meteo_bateau.mjs
 
       - name: Route la plus courte
         continue-on-error: true
@@ -68,6 +81,10 @@ jobs:
           git add maquette/*.json
           git diff --cached --quiet || git commit -m "Mise à jour du suivi $(date -u +%Y-%m-%dT%H:%MZ)"
           git push || true
+
+      - name: État pour la page technique (publié, non versionné)
+        continue-on-error: true
+        run: ORIGINE="${{ inputs.origine }}" node outils/etat.mjs
 
       - name: Version du code (évite l'ancien code en cache chez les visiteurs)
         run: |

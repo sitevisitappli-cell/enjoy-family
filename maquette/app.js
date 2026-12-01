@@ -39,12 +39,22 @@ function ago(ms) { const m = Math.max(0, Math.round(ms / 60000)); if (m < 60) re
 function dur(ms) { const h = Math.round(ms / H), d = Math.floor(h / 24); return d ? `${d} j ${h % 24} h` : (h ? `${h} h` : `${Math.round(ms / 60000)} min`); }
 function range(a, b) { return new Date(a).getMonth() === new Date(b).getMonth() ? `${fDay.format(a)}–${fD.format(b)}` : `${fD.format(a)} – ${fD.format(b)}`; }
 const unit = (v, u) => `${v}<small>${u}</small>`;
+/* ---------- Unités : nœuds et milles, ou km/h et km (choix mémorisé sur l'appareil) ---------- */
+let UNITS = localStorage.getItem('ef.units') === 'km' ? 'km' : 'nm';
+const KM = 1.852;
+const sv = kn => UNITS === 'km' ? kn * KM : kn, su = () => UNITS === 'km' ? 'km/h' : 'nd';  // vitesse
+const dv = n => UNITS === 'km' ? n * KM : n, du = () => UNITS === 'km' ? 'km' : 'milles';   // distance
+const fsp = (kn, d = 1) => `${(d ? f1 : f0).format(sv(kn))} ${su()}`;
+const fdist = n => fnm(dv(n)), fdi = n => `${f0.format(dv(n))} ${du()}`;
 
 /* ---------- Rampes de couleurs ---------- */
 const RAMPS = {
-  wind: { unit: 'nœuds', max: 40, ticks: [0, 10, 20, 30, 40], stops: [[0, [63, 95, 168]], [5, [58, 143, 192]], [10, [63, 183, 166]], [15, [108, 193, 96]], [20, [227, 201, 74]], [25, [234, 138, 53]], [30, [214, 70, 58]], [35, [178, 58, 122]], [45, [109, 58, 150]]] },
+  wind: { unit: 'nœuds', max: 40, ticks: [0, 10, 20, 30, 40], ticksKm: [0, 20, 40, 60], stops: [[0, [63, 95, 168]], [5, [58, 143, 192]], [10, [63, 183, 166]], [15, [108, 193, 96]], [20, [227, 201, 74]], [25, [234, 138, 53]], [30, [214, 70, 58]], [35, [178, 58, 122]], [45, [109, 58, 150]]] },
   wave: { unit: 'mètres', max: 6, ticks: [0, 1, 2, 3, 4, 6], stops: [[0, [214, 236, 244]], [0.5, [160, 214, 234]], [1, [95, 186, 222]], [2, [58, 138, 205]], [3, [88, 92, 192]], [4, [138, 70, 181]], [5, [194, 54, 143]], [7, [224, 72, 76]]] },
   swell: { unit: 'mètres', max: 6, ticks: [0, 1, 2, 3, 4, 6], stops: [[0, [214, 236, 244]], [0.5, [160, 214, 234]], [1, [95, 186, 222]], [2, [58, 138, 205]], [3, [88, 92, 192]], [4, [138, 70, 181]], [5, [194, 54, 143]], [7, [224, 72, 76]]] },
+  current: { unit: 'nœuds', max: 1.5, ticks: [0, .5, 1, 1.5], ticksKm: [0, 1, 2], stops: [[0, [226, 240, 236]], [.2, [170, 222, 208]], [.4, [96, 196, 180]], [.7, [42, 157, 160]], [1, [38, 110, 150]], [1.5, [70, 60, 140]], [2.5, [140, 50, 130]]] },
+  rain: { unit: 'mm/h', max: 10, ticks: [0, 2, 5, 10], stops: [[0, [214, 220, 228]], [.1, [160, 210, 240]], [.5, [90, 160, 230]], [1, [60, 120, 210]], [2, [70, 180, 120]], [4, [230, 200, 70]], [8, [230, 120, 50]], [15, [200, 50, 60]]] },
+  pressure: { unit: 'hPa', min: 990, max: 1035, ticks: [990, 1005, 1020, 1035], stops: [[990, [96, 84, 172]], [1000, [80, 140, 210]], [1008, [150, 200, 230]], [1013, [232, 236, 238]], [1018, [244, 228, 192]], [1025, [238, 196, 142]], [1035, [218, 128, 98]]] },
   speed: { stops: [[0, [154, 164, 173]], [2, [91, 143, 209]], [4, [63, 183, 166]], [6, [108, 193, 96]], [8, [227, 201, 74]], [10, [234, 138, 53]]] },
 };
 function rampColor(ramp, v) { const s = ramp.stops; if (v <= s[0][0]) return s[0][1]; for (let i = 1; i < s.length; i++) if (v <= s[i][0]) {
@@ -54,7 +64,7 @@ const css = c => `rgb(${c.map(Math.round).join(',')})`;
 const speedExpr = ['interpolate', ['linear'], ['get', 'sog'], ...RAMPS.speed.stops.flatMap(([v, c]) => [v, css(c)])];
 
 /* ---------- Données ---------- */
-let TRACK = [], ROUTE = null, METEO = null, S = null, LIVE = [];
+let TRACK = [], ROUTE = null, METEO = null, S = null, LIVE = [], MB = null; // MB : météo archivée au passage du bateau
 // relais Cloudflare pour lire la balise Garmin depuis la page (le site Garmin l'interdit en direct) ; vide = pas de relais
 const LIVE_GARMIN = 'https://enjoy-family-relais.enjoy-family-relais.workers.dev/';
 // ?t=… : GitHub Pages garde sinon une copie des fichiers jusqu'à 10 min sur ses serveurs
@@ -62,7 +72,8 @@ const json = u => fetch(`${u}?t=${Date.now()}`, { cache: 'no-store' }).then(r =>
 let meteoAt = 0;
 async function loadAll() {
   const wantMeteo = !METEO || Date.now() - meteoAt > 30 * 60e3;
-  const [trk, ais0, route, meteo, prive] = await Promise.all(['track.json', 'ais.json', 'route.json', wantMeteo ? 'meteo.json' : null, /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 'ais_prive.json' : null].map(f => f ? json(f) : null));
+  const [trk, ais0, route, meteo, prive, mb] = await Promise.all(['track.json', 'ais.json', 'route.json', wantMeteo ? 'meteo.json' : null, /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 'ais_prive.json' : null, 'meteo_bateau.json'].map(f => f ? json(f) : null));
+  if (mb) MB = mb;
   if (meteo) meteoAt = Date.now();
   // ais_prive.json (trace MarineTraffic complète) n'existe que sur l'ordinateur local : jamais publié
   const ais = { points: [...(ais0?.points || []), ...(prive?.points || [])].filter((p, i, a) => a.findIndex(q => q[0] === p[0]) === i) };
@@ -80,12 +91,14 @@ function prepGrid(g) {
   const n = g.nlat * g.nlon; g.n = n; g.U = new Float32Array(g.nt * n); g.V = new Float32Array(g.nt * n);
   for (let k = 0; k < g.nt * n; k++) { const s = g.ws[k] / 10, d = rad(g.wd[k]); g.U[k] = -s * Math.sin(d); g.V[k] = -s * Math.cos(d); }
   g.lat1 = g.lat0 + (g.nlat - 1) * g.dlat; g.lon1 = g.lon0 + (g.nlon - 1) * g.dlon;
+  if (g.cv) { const m = g.ntw * n; g.CU = new Float32Array(m); g.CV = new Float32Array(m); // courant : vers où il porte, en nœuds
+    for (let k = 0; k < m; k++) { if (g.cv[k] < 0 || g.cd[k] < 0) { g.CU[k] = g.CV[k] = NaN; continue; } const s = g.cv[k] / 100, d = rad(g.cd[k]); g.CU[k] = s * Math.sin(d); g.CV[k] = s * Math.cos(d); } }
   g.tEnd = (g.t0 + (g.nt - 1) * g.dt) * 1000; g.tEndW = (g.t0 + (g.ntw - 1) * g.dt) * 1000;
 }
 const inGrid = (g, lat, lon) => lat >= g.lat0 && lat <= g.lat1 && lon >= g.lon0 && lon <= g.lon1;
 function bil(g, A, ti, fy, fx) { const i = Math.min(Math.floor(fy), g.nlat - 2), j = Math.min(Math.floor(fx), g.nlon - 2), ay = fy - i, ax = fx - j, b = ti * g.n, k = i * g.nlon + j;
   const v00 = A[b + k], v01 = A[b + k + 1], v10 = A[b + k + g.nlon], v11 = A[b + k + g.nlon + 1];
-  if (v00 < 0 || v01 < 0 || v10 < 0 || v11 < 0) { if (A === g.U || A === g.V) {} else return -1; }
+  if (v00 < 0 || v01 < 0 || v10 < 0 || v11 < 0) { if (A === g.U || A === g.V || A === g.CU || A === g.CV) {} else return -1; }
   return (v00 * (1 - ax) + v01 * ax) * (1 - ay) + (v10 * (1 - ax) + v11 * ax) * ay; }
 function sample(lat, lon, t) { // conditions interpolées (grille fine si possible)
   if (!METEO) return null;
@@ -97,7 +110,13 @@ function sample(lat, lon, t) { // conditions interpolées (grille fine si possib
   const u = tl(g.U), v = tl(g.V);
   const out = { tws: Math.hypot(u, v), twd: (deg(Math.atan2(-u, -v)) + 360) % 360, gust: tl(g.wg) / 10, beyond: t > L.tEnd };
   if (t <= g.tEndW) { const tw = Math.min(t0, g.ntw - 1), h = bil(g, g.wh, tw, fy, fx); if (h >= 0) { out.wave = h / 10; out.wavep = bil(g, g.whp, tw, fy, fx) / 10; out.waved = bil(g, g.whd, tw, fy, fx); }
-    if (g.sh) { const sh = bil(g, g.sh, tw, fy, fx); if (sh >= 0) { out.swell = sh / 10; out.swellp = bil(g, g.shp, tw, fy, fx) / 10; out.swelld = bil(g, g.shd, tw, fy, fx); } } }
+    if (g.sh) { const sh = bil(g, g.sh, tw, fy, fx); if (sh >= 0) { out.swell = sh / 10; out.swellp = bil(g, g.shp, tw, fy, fx) / 10; out.swelld = bil(g, g.shd, tw, fy, fx); } }
+    if (g.st) { const v = bil(g, g.st, tw, fy, fx); if (v >= 0) out.sst = v / 10 - 50; }
+    if (g.CU) { const cu = bil(g, g.CU, tw, fy, fx), cv = bil(g, g.CV, tw, fy, fx); if (!isNaN(cu) && !isNaN(cv)) { out.cur = Math.hypot(cu, cv); out.curd = (deg(Math.atan2(cu, cv)) + 360) % 360; } } }
+  // température de l'air, pluie (mm/h), nuages, pression : absents des anciens fichiers météo
+  const tlv = A => { if (!A) return null; const x = bil(g, A, t0, fy, fx), y = bil(g, A, t1, fy, fx); return x < 0 || y < 0 ? null : x * (1 - a) + y * a; };
+  const ta = tlv(g.ta), pr = tlv(g.pr), cc = tlv(g.cc), ps = tlv(g.ps);
+  if (ta != null) out.air = ta / 10 - 50; if (pr != null) out.rain = pr / 10 / (g.dt / 3600); if (cc != null) out.cloud = cc; if (ps != null) out.pres = ps / 10 + 900;
   return out;
 }
 
@@ -155,7 +174,7 @@ function pad() {
   const vis = parseFloat(getComputedStyle(body).getPropertyValue('--sheetvis')) || 176; return { top: 80, bottom: vis + tl + 10, left: 30, right: 70 };
 }
 let drag = null;
-head.addEventListener('pointerdown', e => { if (!body.classList.contains('sheet') || e.target.closest('#fold')) return;
+head.addEventListener('pointerdown', e => { if (!body.classList.contains('sheet') || e.target.closest('#fold, #useg')) return;
   const px = sheetPx(), H = panel.offsetHeight, pos = { open: 0, peek: H - px.peek, mini: H - px.mini };
   drag = { y0: e.clientY, t0: performance.now(), base: pos[sheetState], pos, maxT: pos.mini, moved: false, t: pos[sheetState] };
   panel.classList.add('dragging'); head.setPointerCapture(e.pointerId); });
@@ -181,8 +200,11 @@ map.addControl(new maplibregl.AttributionControl({ compact: true, customAttribut
 // flèches recalculées à chaque déplacement de la carte ; coordonnées sous le curseur (ordinateur)
 // étiquette sous le curseur : coordonnées, vent et houle au point, à l'heure affichée sur la frise
 function pointInfo(lat, lon) { const lines = [dm({ lat, lon })]; const w = METEO && inGrid(METEO.grids.large, lat, lon) ? sample(lat, lon, T) : null;
-  if (w) { lines.push(`Vent ${f0.format(w.tws)} nd ${card(w.twd)} · rafales ${f0.format(w.gust)} nd`);
-    if (w.swell != null) lines.push(`Houle ${f1.format(w.swell)} m · ${f0.format(w.swellp)} s · ${card(w.swelld)}`); }
+  if (w) { lines.push(`Vent ${fsp(w.tws, 0)} ${card(w.twd)} · rafales ${fsp(w.gust, 0)}`);
+    if (w.swell != null) lines.push(`Houle ${f1.format(w.swell)} m · ${f0.format(w.swellp)} s · ${card(w.swelld)}`);
+    if (wxMode === 'current' && w.cur != null) lines.push(`Courant ${fsp(w.cur)} vers ${card(w.curd)}`);
+    if (wxMode === 'rain' && w.rain != null) lines.push(`Pluie ${w.rain >= .1 ? f1.format(w.rain) + ' mm/h' : 'aucune'} · nuages ${f0.format(w.cloud ?? 0)} %`);
+    if (wxMode === 'pressure' && w.pres != null) lines.push(`Pression ${f0.format(w.pres)} hPa`); }
   return lines; }
 const infoPop = new maplibregl.Popup({ closeButton: false, offset: 10 }); // une seule fiche à la fois
 map.on('mousemove', e => { const c = $('coords'); if (!c) return; c.textContent = '';
@@ -195,7 +217,8 @@ map.on('click', e => { if (matchMedia('(hover: hover)').matches) return; if (map
   infoPop.setLngLat(e.lngLat).setDOMContent(el).addTo(map); });
 window.map = map;
 /* ---------- Mode nuit : carte marine assombrie (luminosité inversée, teinte gardée), interface en sombre ---------- */
-const NIGHT_OWN = { grat5: { 'line-color': '#c9d4df' }, grat1: { 'line-color': '#c9d4df' }, 'rshort-case': { 'line-color': '#0e1824' }, rshort: { 'line-color': '#e0b552' },
+const NIGHT_OWN = { grat5: { 'line-color': '#c9d4df' }, grat1: { 'line-color': '#c9d4df' }, isob: { 'line-color': '#b8c6d4' },
+  'isob-lab': { 'text-color': '#c9d4df', 'text-halo-color': '#0e1824' }, isohl: { 'text-halo-color': '#0e1824', 'text-color': ['match', ['get', 'k'], 'A', '#8cc0ff', '#ff8a7a'] }, 'rshort-case': { 'line-color': '#0e1824' }, rshort: { 'line-color': '#e0b552' },
   night: { 'fill-color': '#000', 'fill-opacity': .22 }, wxL: { 'raster-opacity': .7 }, wxF: { 'raster-opacity': .7 } };
 const NAMED = { white: [255, 255, 255, 1], black: [0, 0, 0, 1] };
 function parseCol(v) { v = v.trim().toLowerCase(); if (NAMED[v]) return NAMED[v];
@@ -220,7 +243,7 @@ let nightBase = null, nightShown = false;
 function applyNight() {
   let lys; try { lys = map.getStyle()?.layers; } catch { } if (!lys?.length) return; // style pas encore chargé
   const dark = document.documentElement.classList.contains('dark');
-  if (!nightBase) nightBase = lys.filter(l => !(l.id in NIGHT_OWN) && l.paint && !/^(est|track|tpts|arrows|rshort|grat|night|wx)/.test(l.id))
+  if (!nightBase) nightBase = lys.filter(l => !(l.id in NIGHT_OWN) && l.paint && !/^(est|track|tpts|arrows|rshort|grat|night|wx|iso)/.test(l.id))
     .map(l => [l.id, Object.entries(l.paint).filter(([k]) => /color/.test(k) && !/shadow|accent/.test(k)).map(([k, v]) => [k, v, walkCol(v)])]).filter(x => x[1].length);
   if (dark === nightShown) return; nightShown = dark;
   for (const [id, props] of nightBase) for (const [k, day, nit] of props) { try { map.setPaintProperty(id, k, dark ? nit : day); } catch { } }
@@ -283,6 +306,14 @@ map.on('load', () => {
   map.addLayer({ id: 'night', type: 'fill', source: 'night', paint: { 'fill-color': '#0b1e3a', 'fill-opacity': .16 } });
   map.addLayer({ id: 'grat5', type: 'line', source: 'grat', filter: ['==', ['get', 'm'], 1], paint: { 'line-color': '#23262a', 'line-opacity': .22, 'line-width': .8 } });
   map.addLayer({ id: 'grat1', type: 'line', source: 'grat', minzoom: 6, filter: ['==', ['get', 'm'], 0], paint: { 'line-color': '#23262a', 'line-opacity': .12, 'line-width': .6 } });
+  // isobares (tous les 4 hPa) et centres A / D, en mode Pression
+  map.addSource('isob', { type: 'geojson', data: EMPTY }); map.addSource('isohl', { type: 'geojson', data: EMPTY });
+  map.addLayer({ id: 'isob', type: 'line', source: 'isob', layout: { visibility: 'none', 'line-join': 'round' }, paint: { 'line-color': '#34465a', 'line-width': ['match', ['%', ['get', 'v'], 20], 0, 1.8, 1.1], 'line-opacity': .85 } });
+  map.addLayer({ id: 'isob-lab', type: 'symbol', source: 'isob', layout: { visibility: 'none', 'symbol-placement': 'line', 'symbol-spacing': 320, 'text-field': ['to-string', ['get', 'v']],
+    'text-font': ['Noto Sans Regular'], 'text-size': 11, 'text-keep-upright': true }, paint: { 'text-color': '#34465a', 'text-halo-color': '#faf8f4', 'text-halo-width': 1.6 } });
+  map.addLayer({ id: 'isohl', type: 'symbol', source: 'isohl', layout: { visibility: 'none', 'text-field': ['concat', ['get', 'k'], '\n', ['to-string', ['get', 'v']]],
+    'text-font': ['Noto Sans SemiBold'], 'text-size': ['match', ['get', 'k'], 'A', 15, 15], 'text-line-height': 1.05, 'text-allow-overlap': true },
+    paint: { 'text-color': ['match', ['get', 'k'], 'A', '#1f5fa8', '#c2362f'], 'text-halo-color': '#faf8f4', 'text-halo-width': 1.8 } });
   map.addLayer({ id: 'arrows', type: 'symbol', source: 'arrows', layout: { 'icon-image': 'ef-arrow', 'icon-rotate': ['get', 'rot'], 'icon-rotation-alignment': 'map',
     'icon-allow-overlap': true, 'icon-ignore-placement': true, 'icon-size': .85 }, paint: { 'icon-opacity': .85 } });
   map.addLayer({ id: 'rshort-case', type: 'line', source: 'rshort', paint: { 'line-color': '#faf8f4', 'line-width': 5 }, layout: { 'line-join': 'round', 'line-cap': 'round' } });
@@ -297,7 +328,7 @@ map.on('load', () => {
   map.addLayer({ id: 'tpts-hit', type: 'circle', source: 'tpts', paint: { 'circle-radius': 10, 'circle-opacity': 0 } });
   map.on('click', 'tpts-hit', e => { const p = e.features[0].properties, el = document.createElement('div'); el.className = 'pop';
     const b = document.createElement('b'); b.textContent = fdt(p.t); const d = document.createElement('div');
-    d.textContent = `${f1.format(p.sog)} nd · ${p.cog != null && p.sog >= .5 ? Math.round(p.cog) + '°' : '—'} · ${p.src === 'a' ? 'AIS' : 'balise'}`;
+    d.textContent = `${fsp(p.sog)} · ${p.cog != null && p.sog >= .5 ? Math.round(p.cog) + '°' : '—'} · ${p.src === 'a' ? 'AIS' : 'balise'}`;
     el.append(b, d); $('coords').textContent = ''; infoPop.setLngLat(e.lngLat).setDOMContent(el).addTo(map); });
   map.on('mouseenter', 'tpts-hit', () => map.getCanvas().style.cursor = 'pointer');
   map.on('mouseleave', 'tpts-hit', () => map.getCanvas().style.cursor = '');
@@ -341,7 +372,7 @@ function drawEstimate() {
   map.getSource('est')?.setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: [[S.last.lon, S.last.lat], [e.lon, e.lat]] } });
   $('estrow').hidden = $('estval').hidden = false;
   $('estval').textContent = ''; const key = document.createElement('i'); key.style.cssText = `background:${EST_COLOR};width:9px;height:9px;border-radius:50%`;
-  $('estval').append(key, `${dm(e)} · ${f1.format(e.sog)} nd au ${Math.round(e.cog)}° depuis ${fHM.format(e.from)}`);
+  $('estval').append(key, `${dm(e)} · ${fsp(e.sog)} au ${Math.round(e.cog)}° depuis ${fHM.format(e.from)}`);
   return e;
 }
 setInterval(drawEstimate, 5000);
@@ -360,14 +391,18 @@ function tickNext() {
 }
 setInterval(tickNext, 1000);
 function focusBoat(anim) { if (!S) return; const e = estimate(Date.now()) || S.last; map.easeTo({ center: [e.lon, e.lat], zoom: 9.5, padding: pad(), duration: anim ? 700 : 0 }); }
+// cadrage sur une zone : la marge du panneau laissée par un recentrage précédent s'ajouterait à celle-ci (carte trop dézoomée)
+function fitPad(b, opts) { const p = pad(); map.setPadding({ top: 0, right: 0, bottom: 0, left: 0 }); map.fitBounds(b, { ...opts, padding: p }); }
 function overview(anim) { const b = new maplibregl.LngLatBounds(); TRACK.forEach(p => b.extend([p.lon, p.lat])); routeLine().forEach(c => b.extend(c));
-  b.extend([DEST.lon, DEST.lat]); map.fitBounds(b, { padding: pad(), duration: anim ? 700 : 0, maxZoom: 9 }); }
+  b.extend([DEST.lon, DEST.lat]); fitPad(b, { duration: anim ? 700 : 0, maxZoom: 9 }); }
 
 /* ---------- Calques météo (rendu d'une grille en projection Mercator) ---------- */
 let wxMode = localStorage.getItem('ef.wxmode') || 'off', wxKey = '';
 if (wxMode === 'wave') wxMode = 'swell'; // ancien choix « Vagues » mémorisé
+const MARINE = m => m === 'swell' || m === 'current';      // champs de l'API marine (vagues, houle, eau, courants)
+const FLOWMODES = ['wind', 'swell', 'current'];               // calques animés en particules
 function gridImage(g, mode, t, hole) {
-  const ti = Math.min(Math.max(Math.round((t / 1000 - g.t0) / g.dt), 0), (mode === 'wind' ? g.nt : g.ntw) - 1);
+  const ti = Math.min(Math.max(Math.round((t / 1000 - g.t0) / g.dt), 0), (MARINE(mode) ? g.ntw : g.nt) - 1);
   const ppd = g.dlat <= .1 ? 120 : g.dlat < 1 ? 64 : 16, W = Math.round((g.lon1 - g.lon0) * ppd), yN = merc(g.lat1), yS = merc(g.lat0);
   const Hh = Math.round(W * (yN - yS) / rad(g.lon1 - g.lon0));
   const c = document.createElement('canvas'); c.width = W; c.height = Hh; const ctx = c.getContext('2d'), img = ctx.createImageData(W, Hh), px = img.data;
@@ -379,9 +414,14 @@ function gridImage(g, mode, t, hole) {
       const lonP = g.lon0 + fx * g.dlon, FE = .3; // fondu de 0,3° sur les bords de la grille fine
       if (hole && lat > hole.lat0 + FE && lat < hole.lat1 - FE && lonP > hole.lon0 + FE && lonP < hole.lon1 - FE) continue;
       const alpha = g.dlat <= .1 ? Math.max(0, Math.min(1, Math.min(lat - g.lat0, g.lat1 - lat, lonP - g.lon0, g.lon1 - lonP) / FE)) * 255 : 255;
+      let a2 = 1;
       if (mode === 'wind') { const u = bil(g, g.U, ti, fy, fx), w = bil(g, g.V, ti, fy, fx); v = Math.hypot(u, w); }
+      else if (mode === 'current') { if (!g.CU) continue; const u = bil(g, g.CU, ti, fy, fx), w = bil(g, g.CV, ti, fy, fx); if (isNaN(u) || isNaN(w)) continue; v = Math.hypot(u, w); }
+      else if (mode === 'rain') { if (!g.pr) continue; const p = bil(g, g.pr, ti, fy, fx), c = bil(g, g.cc, ti, fy, fx); if (p < 0) continue;
+        v = p / 10 / (g.dt / 3600); if (v < .1) { v = 0; a2 = Math.max(0, c) / 100 * .85; } } // pas de pluie : voile gris selon les nuages
+      else if (mode === 'pressure') { if (!g.ps) continue; v = bil(g, g.ps, ti, fy, fx); if (v < 0) continue; v = v / 10 + 900; }
       else { const A = mode === 'swell' ? g.sh : g.wh; if (!A) continue; v = bil(g, A, ti, fy, fx); if (v < 0) continue; v /= 10; }
-      const col = rampColor(ramp, v), o = (y * W + x) * 4; px[o] = col[0]; px[o + 1] = col[1]; px[o + 2] = col[2]; px[o + 3] = alpha;
+      const col = rampColor(ramp, v), o = (y * W + x) * 4; px[o] = col[0]; px[o + 1] = col[1]; px[o + 2] = col[2]; px[o + 3] = alpha * a2;
     }
   }
   ctx.putImageData(img, 0, 0);
@@ -396,6 +436,47 @@ function arrows(mode, t) { // une flèche tous les ~70 px à l'écran, valeur in
     feats.push({ type: 'Feature', properties: { rot: (dir + 180) % 360 }, geometry: { type: 'Point', coordinates: [ll.lng, ll.lat] } });
   }
   return { type: 'FeatureCollection', features: feats };
+}
+/* Isobares : pression de la grille large affinée ×4 (bilinéaire), courbes de niveau tous les 4 hPa (carrés marchants), centres A / D */
+function isobars(t) {
+  const g = METEO?.grids?.large; if (!g?.ps) return null;
+  const ti = Math.min(Math.max(Math.round((t / 1000 - g.t0) / g.dt), 0), g.nt - 1), K = 4, NY = (g.nlat - 1) * K + 1, NX = (g.nlon - 1) * K + 1;
+  const P = new Float32Array(NY * NX); let lo = 1e9, hi = -1e9;
+  for (let y = 0; y < NY; y++) for (let x = 0; x < NX; x++) { const v = bil(g, g.ps, ti, Math.min(y / K, g.nlat - 1.001), Math.min(x / K, g.nlon - 1.001));
+    const p = v < 0 ? NaN : v / 10 + 900; P[y * NX + x] = p; if (p < lo) lo = p; if (p > hi) hi = p; }
+  const ll = (y, x) => [+(g.lon0 + x / K * g.dlon).toFixed(4), +(g.lat0 + y / K * g.dlat).toFixed(4)];
+  const feats = [];
+  for (let L = Math.ceil(lo / 4) * 4; L <= hi; L += 4) {
+    const segs = [], E = (y1, x1, y2, x2) => { // point du niveau L sur l'arête (toujours calculé dans le même sens : extrémités identiques entre cellules voisines)
+      if (y2 < y1 || (y2 === y1 && x2 < x1)) [y1, x1, y2, x2] = [y2, x2, y1, x1];
+      const a = P[y1 * NX + x1], b = P[y2 * NX + x2], f = (L - a) / (b - a); return ll(y1 + (y2 - y1) * f, x1 + (x2 - x1) * f); };
+    for (let y = 0; y < NY - 1; y++) for (let x = 0; x < NX - 1; x++) {
+      const a = P[y * NX + x], b = P[y * NX + x + 1], c = P[(y + 1) * NX + x + 1], d = P[(y + 1) * NX + x]; if ([a, b, c, d].some(isNaN)) continue;
+      const k = (a > L ? 1 : 0) | (b > L ? 2 : 0) | (c > L ? 4 : 0) | (d > L ? 8 : 0); if (k === 0 || k === 15) continue;
+      const S = () => E(y, x, y, x + 1), R = () => E(y, x + 1, y + 1, x + 1), N = () => E(y + 1, x, y + 1, x + 1), W = () => E(y, x, y + 1, x);
+      const mid = (a + b + c + d) / 4 > L;
+      switch (k) { case 1: case 14: segs.push([S(), W()]); break; case 2: case 13: segs.push([S(), R()]); break; case 3: case 12: segs.push([W(), R()]); break;
+        case 4: case 11: segs.push([R(), N()]); break; case 6: case 9: segs.push([S(), N()]); break; case 7: case 8: segs.push([W(), N()]); break;
+        case 5: if (mid) { segs.push([S(), R()], [W(), N()]); } else { segs.push([S(), W()], [R(), N()]); } break;
+        case 10: if (mid) { segs.push([S(), W()], [R(), N()]); } else { segs.push([S(), R()], [W(), N()]); } break; }
+    }
+    // segments raccordés en lignes (pour que les étiquettes suivent la courbe)
+    const key = p => p[0] + ',' + p[1], ends = new Map(), used = new Uint8Array(segs.length);
+    segs.forEach((s, i) => s.forEach(p => { const k2 = key(p); if (!ends.has(k2)) ends.set(k2, []); ends.get(k2).push(i); }));
+    for (let i = 0; i < segs.length; i++) { if (used[i]) continue; used[i] = 1; const line = [...segs[i]];
+      for (const atEnd of [true, false]) for (;;) { const p = atEnd ? line[line.length - 1] : line[0], j = (ends.get(key(p)) || []).find(j => !used[j]); if (j == null) break;
+        used[j] = 1; const q = key(segs[j][0]) === key(p) ? segs[j][1] : segs[j][0]; if (atEnd) line.push(q); else line.unshift(q); }
+      if (line.length > 3) feats.push({ type: 'Feature', properties: { v: L }, geometry: { type: 'LineString', coordinates: line } }); }
+  }
+  // centres : extremum sur la grille d'origine (voisinage de 2 mailles), hors des bords
+  const hl = [], at = (i, j) => { const v = g.ps[ti * g.n + i * g.nlon + j]; return v < 0 ? NaN : v / 10 + 900; };
+  for (let i = 2; i < g.nlat - 2; i++) for (let j = 2; j < g.nlon - 2; j++) { const v = at(i, j); if (isNaN(v)) continue; let mx = true, mn = true;
+    for (let di = -2; di <= 2; di++) for (let dj = -2; dj <= 2; dj++) { if (!di && !dj) continue; const w = at(i + di, j + dj); if (!(v > w)) mx = false; if (!(v < w)) mn = false; }
+    if ((mx && v >= 1016) || (mn && v <= 1012)) hl.push({ type: 'Feature', properties: { k: mx ? 'A' : 'D', v: Math.round(v) }, geometry: { type: 'Point', coordinates: [g.lon0 + j * g.dlon, g.lat0 + i * g.dlat] } }); }
+  // un seul centre par zone (8°) : le plus marqué
+  hl.sort((a, b) => Math.abs(b.properties.v - 1013) - Math.abs(a.properties.v - 1013));
+  const keep = hl.filter((f, i) => !hl.slice(0, i).some(o => o.properties.k === f.properties.k && Math.hypot(o.geometry.coordinates[0] - f.geometry.coordinates[0], o.geometry.coordinates[1] - f.geometry.coordinates[1]) < 8));
+  return { lines: { type: 'FeatureCollection', features: feats }, hl: { type: 'FeatureCollection', features: keep } };
 }
 function graticule() { const f = [];
   for (let lon = -80; lon <= 0; lon++) f.push({ type: 'Feature', properties: { m: lon % 5 === 0 ? 1 : 0 }, geometry: { type: 'LineString', coordinates: [[lon, 0], [lon, 50]] } });
@@ -413,18 +494,25 @@ function drawWx(t) {
   const on = wxMode !== 'off';
   ['wxL', 'wxF'].forEach(id => map.setLayoutProperty(id, 'visibility', on ? 'visible' : 'none'));
   map.setLayoutProperty('arrows', 'visibility', 'none'); // les particules animées remplacent les flèches
-  $('scale').hidden = !on; $('wx').hidden = !on;
+  ['isob', 'isob-lab', 'isohl'].forEach(id => map.setLayoutProperty(id, 'visibility', wxMode === 'pressure' ? 'visible' : 'none'));
+  $('scale').hidden = !on;
   if (!on) return;
   const L = METEO.grids.large, F = METEO.grids.fine, step = Math.round((t / 1000 - L.t0) / L.dt);
   const fstep = F ? Math.round((t / 1000 - F.t0) / F.dt) : 0, key = `${wxMode}|${step}|${t <= (F?.tEnd || 0) ? fstep : ''}`; if (key === wxKey) return; wxKey = key;
-  const fineOn = F && t <= F.tEnd && (wxMode === 'wind' || t <= F.tEndW) && (wxMode !== 'swell' || F.sh);
+  const fineOn = F && t <= F.tEnd && (!MARINE(wxMode) || t <= F.tEndW) && (wxMode !== 'swell' || F.sh) && (wxMode !== 'current' || F.CU) && (wxMode !== 'rain' || F.pr) && (wxMode !== 'pressure' || F.ps);
   const li = gridImage(L, wxMode, t, fineOn ? F : null); map.getSource('wxL').updateImage({ url: li.url, coordinates: li.coordinates });
   if (fineOn) { const fi = gridImage(F, wxMode, t); map.getSource('wxF').updateImage({ url: fi.url, coordinates: fi.coordinates }); map.setLayoutProperty('wxF', 'visibility', 'visible'); }
   else map.setLayoutProperty('wxF', 'visibility', 'none');
+  if (wxMode === 'pressure') { const iso = isobars(t); map.getSource('isob').setData(iso?.lines || EMPTY); map.getSource('isohl').setData(iso?.hl || EMPTY); }
   if (FLOW.on) flowField();
-  const r = RAMPS[wxMode]; $('scaleu').textContent = r.unit;
-  $('scalebar').style.background = `linear-gradient(90deg,${r.stops.filter(s => s[0] <= r.max).map(([v, c]) => `${css(c)} ${v / r.max * 100}%`).join(',')})`;
-  $('scaleticks').innerHTML = ''; r.ticks.forEach(v => { const s = document.createElement('span'); s.style.left = (v / r.max * 100) + '%'; s.textContent = v; $('scaleticks').append(s); });
+  drawScale();
+}
+function drawScale() { // légende de couleurs du calque, dans l'unité choisie
+  if (wxMode === 'off') return; const r = RAMPS[wxMode], mn = r.min || 0, span = r.max - mn, km = UNITS === 'km' && r.ticksKm;
+  $('scaleu').textContent = km ? 'km/h' : r.unit;
+  $('scalebar').style.background = `linear-gradient(90deg,${r.stops.filter(s => s[0] <= r.max).map(([v, c]) => `${css(c)} ${(v - mn) / span * 100}%`).join(',')})`;
+  $('scaleticks').innerHTML = ''; (km ? r.ticksKm.map(k => [k / KM, k]) : r.ticks.map(v => [v, v])).forEach(([v, lab]) => { const s = document.createElement('span');
+    s.style.left = ((v - mn) / span * 100) + '%'; s.textContent = f1.format(lab).replace(/,0$/, ''); $('scaleticks').append(s); });
 }
 /* ---------- Vent animé : particules qui suivent le vent (mode Vent) ---------- */
 const FLOW = { el: null, ctx: null, parts: [], field: null, raf: 0, on: false, dpr: 1 };
@@ -446,6 +534,7 @@ function flowResize() { if (!FLOW.el) return; const r = map.getCanvas().getBound
 function flowVec(w) { let dir, spd;
   if (wxMode === 'wind') { dir = w.twd; spd = w.tws; }
   else if (wxMode === 'wave') { if (w.wave == null) return null; dir = w.waved; spd = w.wavep * 1.2; }
+  else if (wxMode === 'current') { if (w.cur == null) return null; const d = rad(w.curd), s = w.cur * 22; return [s * Math.sin(d), s * Math.cos(d)]; } // vers où il porte
   else { if (w.swell == null) return null; dir = w.swelld; spd = w.swellp * 1.2; }
   const d = rad(dir); return [-spd * Math.sin(d), -spd * Math.cos(d)]; }
 function flowField() { // champ sur une grille d'écran de 16 px (mer seulement)
@@ -474,12 +563,12 @@ function flowFrame() {
   }
   ctx.stroke(); FLOW.raf = requestAnimationFrame(flowFrame);
 }
-function flowStart() { if (reduceMotion || !mapReady || !METEO) return; flowInit(); flowField();
+function flowStart() { if (reduceMotion || !mapReady || !METEO || !FLOWMODES.includes(wxMode)) return; flowInit(); flowField();
   const n = Math.min(2600, Math.round(FLOW.w * FLOW.h / 380)); FLOW.parts = Array.from({ length: n }, () => flowSeed({}));
   if (!FLOW.on) { FLOW.on = true; FLOW.raf = requestAnimationFrame(flowFrame); } }
 function flowStop() { FLOW.on = false; cancelAnimationFrame(FLOW.raf); if (FLOW.ctx) FLOW.ctx.clearRect(0, 0, FLOW.el.width, FLOW.el.height); }
 map.on('movestart', () => { if (FLOW.on) { flowStop(); FLOW.wasOn = true; } });
-map.on('moveend', () => { if (FLOW.wasOn && wxMode !== 'off') { FLOW.wasOn = false; flowStart(); } });
+map.on('moveend', () => { if (FLOW.wasOn && FLOWMODES.includes(wxMode)) { FLOW.wasOn = false; flowStart(); } });
 map.on('resize', () => { flowResize(); if (FLOW.on) flowStart(); });
 
 function setWxMode(m) {
@@ -487,7 +576,7 @@ function setWxMode(m) {
   $('wxbtn').setAttribute('aria-pressed', String(m !== 'off'));
   document.querySelectorAll('#wxseg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.wx === m)));
   drawWx(T); drawWxPanel();
-  if (m !== 'off') flowStart(); else flowStop();
+  if (FLOWMODES.includes(m)) flowStart(); else flowStop();
 }
 $('wxbtn').addEventListener('click', () => { const seg = $('wxseg');
   if (wxMode === 'off') { seg.hidden = false; setWxMode('wind'); } else if (!seg.hidden) { seg.hidden = true; setWxMode('off'); } else seg.hidden = false; });
@@ -510,7 +599,7 @@ function setT(t, force) {
   const el = T - TRACK[0].t, eh = Math.floor(el / H);
   const sea = el > 0 ? ` · ${Math.floor(eh / 24)} j ${String(eh % 24).padStart(2, '0')} h ${String(Math.floor(el / 60e3) % 60).padStart(2, '0')} min de mer` : '';
   if (mapReady && map.getSource('night') && Math.abs((nightT || 0) - T) > 10 * 60e3) { nightT = T; map.getSource('night').setData(nightPoly(T)); }
-  lab.append(bEl, sea, ` · ${live ? 'maintenant' : 'trace réelle'}${p && past && !live ? ` · ${f1.format(p.sog || 0)} nd` : ''}${w ? ` · vent ${f0.format(w.tws)} nd ${card(w.twd)}` : ''}`);
+  lab.append(bEl, sea, ` · ${live ? 'maintenant' : 'trace réelle'}${p && past && !live ? ` · ${fsp(p.sog || 0)}` : ''}${w ? ` · vent ${fsp(w.tws, 0)} ${card(w.twd)}` : ''}`);
   drawWx(T); drawWxPanel();
 }
 $('slider').addEventListener('input', e => { stop(); const [a, b] = tRange(); setT(a + (b - a) * e.target.value / 10000); });
@@ -526,35 +615,40 @@ $('speed').addEventListener('change', () => localStorage.setItem('ef.speed', $('
 if (localStorage.getItem('ef.speed')) $('speed').value = localStorage.getItem('ef.speed');
 $('replay').addEventListener('click', () => { const [a] = tRange(); const last = TRACK[TRACK.length - 1];
   const pts = TRACK; const b = new maplibregl.LngLatBounds(); pts.forEach(p => b.extend([p.lon, p.lat]));
-  map.fitBounds(b, { padding: pad(), duration: 0, maxZoom: 13 }); run(a); });
+  fitPad(b, { duration: 0, maxZoom: 13 }); run(a); });
 
 /* ---------- Panneau ---------- */
-function drawWxPanel() {
-  if (wxMode === 'off' || !METEO) return;
-  const p = posAt(T) || S?.last; if (!p) return; const w = sample(p.lat, p.lon, T); if (!w) return;
+function drawWxPanel() { // affiché en permanence (le calque de la carte reste au choix)
+  if (!METEO) return;
+  const p = posAt(T) || S?.last; if (!p) return; const w = sample(p.lat, p.lon, T); if (!w) return; $('wx').hidden = false;
   $('wxh').textContent = `${T > NOW + 2 * 60e3 ? 'Météo au dernier point' : 'Météo au bateau'} · ${fdt(T)}${Math.abs(T - NOW) < 2 * 60e3 ? '' : T > NOW ? ' (prévision)' : ''}`;
   const kv = $('wxkv'); kv.textContent = '';
   const row = (k, v) => { const dt = document.createElement('dt'); dt.textContent = k; const dd = document.createElement('dd'); dd.textContent = v; kv.append(dt, dd); };
-  row('Vent', `${f0.format(w.tws)} nd · ${card(w.twd)} (${Math.round(w.twd)}°)`);
-  row('Rafales', `${f0.format(w.gust)} nd`);
+  row('Vent', `${fsp(w.tws, 0)} · ${card(w.twd)} (${Math.round(w.twd)}°)`);
+  row('Rafales', fsp(w.gust, 0));
   row('Houle', w.swell != null ? `${f1.format(w.swell)} m · ${f0.format(w.swellp)} s · ${card(w.swelld)}` : '—');
+  if (w.cur != null) row('Courant', `${fsp(w.cur)} vers ${card(w.curd)}`);
+  if (w.air != null || w.sst != null) row('Air · eau', `${w.air != null ? f0.format(w.air) + ' °C' : '—'} · ${w.sst != null ? f1.format(w.sst) + ' °C' : '—'}`);
+  if (w.rain != null) row('Pluie', `${w.rain >= .1 ? f1.format(w.rain) + ' mm/h' : 'aucune'} · nuages ${f0.format(w.cloud ?? 0)} %`);
+  if (w.pres != null) row('Pression', `${f0.format(w.pres)} hPa`);
   if (w.beyond) row('Modèle', 'au-delà de 16 jours : dernière prévision prolongée');
 }
 function drawPanel() {
   const now = NOW, last = S.last, moving = last.sog >= .5;
   $('last').textContent = `Dernier point ${ago(now - last.t)} · ${fdt(last.t)}`;
   seaTime(); drawClocks();
-  $('sog').innerHTML = unit(f1.format(last.sog), 'nd');
+  $('sog').innerHTML = unit(f1.format(sv(last.sog)), su());
   $('cog').innerHTML = moving && last.cog != null ? unit(Math.round(last.cog) + '°', card(last.cog)) : '—';
-  const left = ROUTE?.courte?.milles; $('left').innerHTML = left != null ? unit(f0.format(left), 'milles') : '—';
-  $('avg').innerHTML = S.avg ? unit(f1.format(S.avg), 'nd') : '—';
-  $('done').innerHTML = unit(fnm(S.done), 'milles');
+  const left = ROUTE?.courte?.milles; $('left').innerHTML = left != null ? unit(f0.format(dv(left)), du()) : '—';
+  $('avg').innerHTML = S.avg ? unit(f1.format(sv(S.avg)), su()) : '—';
+  $('done').innerHTML = unit(fdist(S.done), du());
   const eta = S.avg && S.avg >= 1 && left != null ? now + left / S.avg * H : null; // distance de la route la plus courte ÷ moyenne 24 h
   $('eta').textContent = eta ? `${fD.format(eta)}, ${new Date(eta).getHours()} h` : '—';
   // barre de progression de la traversée (parcouru / parcouru + restant)
   const total = S.done + (left ?? 0), pct = total ? S.done / total : 0;
   $('progfill').style.width = `${(pct * 100).toFixed(2)}%`; $('progboat').style.left = `${Math.max(2.5, pct * 100).toFixed(2)}%`;
-  $('progdone').textContent = fnm(S.done); $('progleft').textContent = left != null ? f0.format(left) : '—';
+  $('progdone').textContent = fdist(S.done); $('progleft').textContent = left != null ? f0.format(dv(left)) : '—';
+  document.querySelectorAll('.du').forEach(e => e.textContent = du());
   $('progpct').textContent = `${(pct * 100).toFixed(1).replace('.', ',')} %`;
   // mini-boussole : flèche au cap du dernier point
   const okCog = moving && last.cog != null; $('cogarrow').setAttribute('transform', `rotate(${okCog ? last.cog : 0} 13 13)`); $('cogarrow').style.opacity = okCog ? 1 : .25;
@@ -569,9 +663,9 @@ function drawPanel() {
     const row = (k, v, key) => { const dt = document.createElement('dt'); dt.textContent = k; const dd = document.createElement('dd');
       if (key) { const i = document.createElement('i'); i.style.background = 'repeating-linear-gradient(90deg,#b38b36 0 5px,transparent 5px 8px)'; dd.append(i); }
       dd.append(v); rk.append(dt, dd); };
-    row('Plus courte', `${f0.format(ROUTE.courte.milles)} milles`, true);
-    row('Ligne droite', `${f0.format(ROUTE.directe_milles)} milles`);
-    row('Marge aux côtes', `${ROUTE.marge_cotes_milles} milles`);
+    row('Plus courte', fdi(ROUTE.courte.milles), true);
+    row('Ligne droite', fdi(ROUTE.directe_milles));
+    row('Marge aux côtes', fdi(ROUTE.marge_cotes_milles));
     row('Calculée', `${fdt(Date.parse(ROUTE.generated))} · depuis le point de ${fHM.format(Date.parse(ROUTE.start.t))}`);
   }
   // étapes
@@ -579,46 +673,131 @@ function drawPanel() {
   S.legs.forEach((l, i) => { const li = document.createElement('li'); const n = document.createElement('div'); n.className = 'i'; n.textContent = i + 1;
     const a = document.createElement('div'); a.className = 'n'; a.textContent = `${l.from} → ${l.to}`;
     const d = document.createElement('div'); d.className = 'd num';
-    d.textContent = `${l.live ? `depuis le ${fdt(l.pts[0].t)}` : range(l.pts[0].t, l.pts[l.pts.length - 1].t)} · ${fnm(l.dist)} milles · ${dur(l.dur)} · ${f1.format(l.avg)} nd`;
+    d.textContent = `${l.live ? `depuis le ${fdt(l.pts[0].t)}` : range(l.pts[0].t, l.pts[l.pts.length - 1].t)} · ${fdist(l.dist)} ${du()} · ${dur(l.dur)} · ${fsp(l.avg)}`;
     li.append(n, a, d); ol.append(li); });
   const L = [...S.legs].reverse().find(l => l.pts.length >= 2); $('chartsec').hidden = !L;
-  if (L) { $('charth').textContent = L.live ? 'Vitesse · étape en cours (nœuds)' : `Vitesse · étape ${S.legs.indexOf(L) + 1} (nœuds)`; drawChart(L.pts); }
+  const un = UNITS === 'km' ? 'km/h' : 'nœuds';
+  if (L) { $('charth').textContent = L.live ? `Vitesse · étape en cours (${un})` : `Vitesse · étape ${S.legs.indexOf(L) + 1} (${un})`; drawChart(L.pts); }
+  drawDays(); drawForecast();
 }
+
+/* ---------- Milles par jour de mer (jour 1 = 24 h depuis le top départ) et records ---------- */
+function dayMiles() {
+  const out = [], pts = TRACK;
+  for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], b = pts[i]; if (b.t <= DEPART_T || b.t <= a.t) continue;
+    const per = nm(a, b) / (b.t - a.t); let t = Math.max(a.t, DEPART_T); // distance répartie au prorata du temps de part et d'autre de minuit de bord
+    while (t < b.t) { const k = Math.floor((t - DEPART_T) / D), end = Math.min(b.t, DEPART_T + (k + 1) * D); out[k] = (out[k] || 0) + per * (end - t); t = end; } }
+  return Array.from(out, v => v || 0);
+}
+function drawDays() {
+  const sec = $('dayssec'), days = dayMiles(); if (!days.length) { sec.hidden = true; return; } sec.hidden = false;
+  const cur = Math.floor((Date.now() - DEPART_T) / D), full = days.map((v, k) => ({ k, v, done: k < cur }));
+  const best = full.filter(d => d.done).reduce((a, d) => !a || d.v > a.v ? d : a, null);
+  // barres
+  const box = $('dayschart'), tip = $('daystip'); box.querySelectorAll('svg').forEach(e => e.remove());
+  const W = Math.max(220, box.clientWidth || 300), Hh = 120, m = { l: 6, r: 6, t: 18, b: 18 }, n = Math.max(full.length, 5);
+  const vmax = Math.max(...full.map(d => dv(d.v)), 10), bw = (W - m.l - m.r) / n, gap = Math.min(8, bw * .25);
+  const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', `0 0 ${W} ${Hh}`); svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', `Distance par jour de mer, en ${du()}`);
+  let g = `<line x1="${m.l}" x2="${W - m.r}" y1="${Hh - m.b}" y2="${Hh - m.b}" style="stroke:var(--hair)"/>`;
+  full.forEach(d => { const x = m.l + d.k * bw + gap / 2, w = bw - gap, hgt = Math.max(2, dv(d.v) / vmax * (Hh - m.t - m.b)), y = Hh - m.b - hgt;
+    const fill = d === best ? '#c9a227' : '#0e7c86', op = d.done ? 1 : .45, r = Math.min(4, w / 2);
+    g += `<path d="M${x},${Hh - m.b} V${y + r} Q${x},${y} ${x + r},${y} H${x + w - r} Q${x + w},${y} ${x + w},${y + r} V${Hh - m.b} Z" fill="${fill}" opacity="${op}"/>`;
+    g += `<text x="${x + w / 2}" y="${y - 4}" text-anchor="middle" font-size="10.5" font-weight="600" style="fill:var(--ink)">${f0.format(dv(d.v))}</text>`;
+    g += `<text x="${x + w / 2}" y="${Hh - 5}" text-anchor="middle" font-size="10" style="fill:var(--ink3)">J${d.k + 1}</text>`;
+    g += `<rect class="hit" data-k="${d.k}" x="${m.l + d.k * bw}" y="0" width="${bw}" height="${Hh}" fill="transparent"/>`; });
+  svg.innerHTML = g; box.prepend(svg);
+  const show = e => { const k = +e.target.dataset.k, d = full[k]; if (!d) return; const r = svg.getBoundingClientRect();
+    const hrs = d.done ? 24 : Math.max(.01, (Date.now() - DEPART_T) / H - 24 * k);
+    tip.textContent = ''; const st = document.createElement('strong'); st.textContent = `Jour ${k + 1} · ${fdi(d.v)}`; const sp = document.createElement('span');
+    sp.textContent = `${fsp(d.v / hrs)}${d.done ? '' : ' · en cours'}`; tip.append(st, sp);
+    tip.style.left = Math.min(r.width - 70, Math.max(70, (m.l + (k + .5) * bw) * r.width / W)) + 'px'; tip.style.opacity = 1; };
+  svg.querySelectorAll('.hit').forEach(h => { h.addEventListener('pointermove', show); h.addEventListener('pointerdown', show); h.addEventListener('pointerleave', () => tip.style.opacity = 0); });
+  // tableau pour les lecteurs d'écran
+  const tb = $('daystable'); tb.textContent = ''; full.forEach(d => { const tr = document.createElement('tr'); [`Jour ${d.k + 1}${d.done ? '' : ' (en cours)'}`, fdi(d.v)].forEach(v => { const td = document.createElement('td'); td.textContent = v; tr.append(td); }); tb.append(tr); });
+  // records
+  const kv = $('reckv'); kv.textContent = '';
+  const row = (k, v) => { const dt = document.createElement('dt'); dt.textContent = k; const dd = document.createElement('dd'); dd.textContent = v; kv.append(dt, dd); };
+  row('Meilleure journée', best ? `Jour ${best.k + 1} · ${fdi(best.v)} · ${fsp(best.v / 24)}` : `Jour 1 en cours · ${fdi(days[0])}`);
+  const sp = TRACK.filter(p => p.t >= DEPART_T && p.sog != null).reduce((a, p) => !a || p.sog > a.sog ? p : a, null);
+  row('Vitesse max', sp ? `${fsp(sp.sog)} · ${fdt(sp.t)}` : '—');
+  // rafales du modèle au passage du bateau : archive (meteo_bateau.json) + points récents encore couverts par la prévision
+  const gusts = (MB?.points || []).filter(p => p[2] != null).map(p => ({ t: Date.parse(p[0]), v: p[2] }));
+  const L = METEO?.grids?.large; if (L) TRACK.filter(p => p.t >= DEPART_T && p.t >= L.t0 * 1000 && !gusts.some(q => Math.abs(q.t - p.t) < 30e3))
+    .forEach(p => { const w = sample(p.lat, p.lon, p.t); if (w) gusts.push({ t: p.t, v: w.gust }); });
+  const gm = gusts.reduce((a, q) => !a || q.v > a.v ? q : a, null);
+  row('Plus forte rafale', gm ? `${fsp(gm.v, 0)} · ${fdt(gm.t)} (modèle)` : '—');
+}
+
+/* ---------- Météo attendue sur la route : positions estimées toutes les 12 h sur 3 jours (pas de routage) ---------- */
+function routeAt(d) { // point de la route la plus courte à d milles de son départ
+  const r = ROUTE?.courte?.points; if (!r || r.length < 2) return null; let acc = 0;
+  for (let i = 1; i < r.length; i++) { const a = { lat: r[i - 1][0], lon: r[i - 1][1] }, b = { lat: r[i][0], lon: r[i][1] }, s = nm(a, b);
+    if (acc + s >= d) { const f = (d - acc) / s; return { lat: a.lat + (b.lat - a.lat) * f, lon: a.lon + (b.lon - a.lon) * f }; } acc += s; }
+  return null; // au-delà de l'arrivée
+}
+const fWd = new Intl.DateTimeFormat('fr-FR', { weekday: 'short', day: 'numeric' }), fHh = new Intl.DateTimeFormat('fr-FR', { hour: '2-digit' });
+function drawForecast() {
+  const sec = $('fcsec'), tb = $('fctable'); if (!METEO || !ROUTE?.courte?.points || !S) { sec.hidden = true; return; }
+  const v = S.avg || S.last.sog; if (!v || v < 1) { sec.hidden = true; return; }
+  const t0 = Date.parse(ROUTE.start.t), now = Date.now(); sec.hidden = false;
+  $('fcsub').textContent = `Route la plus courte, à ${fsp(v)} (${S.avg ? 'moyenne 24 h' : 'vitesse du dernier point'})`;
+  tb.textContent = '';
+  const tr0 = document.createElement('tr'); ['', 'Vent', 'Rafales', 'Houle', 'Pluie'].forEach(h => { const th = document.createElement('th'); th.textContent = h; tr0.append(th); });
+  const thead = document.createElement('thead'); thead.append(tr0); tb.append(thead); const tbody = document.createElement('tbody'); tb.append(tbody);
+  for (let k = 1; k <= 6; k++) {
+    const t = Math.ceil((now + k * 12 * H) / H) * H, p = routeAt(v * (t - t0) / H); if (!p) break;
+    const w = sample(p.lat, p.lon, t); if (!w) break; const tr = document.createElement('tr');
+    const td = (txt, cls) => { const c = document.createElement('td'); if (cls) c.className = cls; if (txt instanceof Node) c.append(txt); else c.textContent = txt; tr.append(c); return c; };
+    td(`${fWd.format(t)} · ${fHh.format(t).replace(/\s*h$/, '')} h`, 'q');
+    const wv = document.createElement('span'), sw = document.createElement('i'); sw.style.background = css(rampColor(RAMPS.wind, w.tws)); wv.append(sw, `${card(w.twd)} ${f0.format(sv(w.tws))}`); td(wv);
+    td(f0.format(sv(w.gust))); td(w.swell != null ? `${f1.format(w.swell)} m` : '—'); td(w.rain != null && w.rain >= .1 ? f1.format(w.rain) : '—');
+    tbody.append(tr);
+  }
+  $('fcunit').textContent = `Vent et rafales en ${su()}, pluie en mm/h, heures de ${Intl.DateTimeFormat().resolvedOptions().timeZone === 'Europe/Paris' ? 'Paris' : 'votre appareil'}`;
+}
+
+/* ---------- Choix des unités ---------- */
+function setUnits(u) { UNITS = u; localStorage.setItem('ef.units', u);
+  document.querySelectorAll('#useg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.u === u)));
+  if (S) { drawPanel(); setT(T); } drawScale(); }
+document.querySelectorAll('#useg button').forEach(b => b.addEventListener('click', e => { e.stopPropagation(); setUnits(b.dataset.u); }));
+document.querySelectorAll('#useg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.u === UNITS)));
 
 /* ---------- Profil de vitesse (ligne colorée comme la trace) ---------- */
 function drawChart(pts) {
   const box = $('chart'), tip = $('tip'); box.querySelectorAll('svg').forEach(s => s.remove());
   const W = Math.max(220, box.clientWidth || 300), Hh = 132, m = { l: 24, r: 34, t: 12, b: 20 };
-  const t0 = pts[0].t, t1 = pts[pts.length - 1].t, vmax = Math.max(8, Math.ceil(Math.max(...pts.map(p => p.sog)) / 2) * 2);
-  const X = t => m.l + (t - t0) / (t1 - t0 || 1) * (W - m.l - m.r), Y = v => Hh - m.b - (v / vmax) * (Hh - m.t - m.b);
+  const t0 = pts[0].t, t1 = pts[pts.length - 1].t, km = UNITS === 'km', vmax = Math.max(km ? 15 : 8, Math.ceil(Math.max(...pts.map(p => sv(p.sog))) / 2) * 2), vstep = km ? 5 : 4;
+  const X = t => m.l + (t - t0) / (t1 - t0 || 1) * (W - m.l - m.r), Y = kn => Hh - m.b - (sv(kn) / vmax) * (Hh - m.t - m.b), Yd = v => Hh - m.b - (v / vmax) * (Hh - m.t - m.b);
   const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'); svg.setAttribute('viewBox', `0 0 ${W} ${Hh}`); svg.setAttribute('role', 'img');
-  svg.setAttribute('aria-label', `Vitesse de ${f1.format(Math.min(...pts.map(p => p.sog)))} à ${f1.format(Math.max(...pts.map(p => p.sog)))} nœuds`);
+  svg.setAttribute('aria-label', `Vitesse de ${fsp(Math.min(...pts.map(p => p.sog)))} à ${fsp(Math.max(...pts.map(p => p.sog)))}`);
   const short = t1 - t0 < 36 * H, tf = t => short ? fHM.format(t) : fD.format(t);
   let g = '';
-  for (let v = 0; v <= vmax; v += 4) { g += `<line x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}" style="stroke:var(--hair)"/><text x="${m.l - 6}" y="${Y(v) + 3.5}" text-anchor="end" font-size="10" style="fill:var(--ink3)">${v}</text>`; }
+  for (let v = 0; v <= vmax; v += vstep) { g += `<line x1="${m.l}" x2="${W - m.r}" y1="${Yd(v)}" y2="${Yd(v)}" style="stroke:var(--hair)"/><text x="${m.l - 6}" y="${Yd(v) + 3.5}" text-anchor="end" font-size="10" style="fill:var(--ink3)">${v}</text>`; }
   [t0, t0 + (t1 - t0) / 2, t1].forEach((t, i) => { g += `<text x="${X(t)}" y="${Hh - 4}" text-anchor="${['start', 'middle', 'end'][i]}" font-size="10" style="fill:var(--ink3)">${tf(t)}</text>`; });
   for (let i = 1; i < pts.length; i++) g += `<line x1="${X(pts[i - 1].t).toFixed(1)}" y1="${Y(pts[i - 1].sog).toFixed(1)}" x2="${X(pts[i].t).toFixed(1)}" y2="${Y(pts[i].sog).toFixed(1)}" stroke="${css(rampColor(RAMPS.speed, pts[i].sog))}" stroke-width="2.5" stroke-linecap="round"/>`;
   const lp = pts[pts.length - 1];
-  g += `<circle cx="${X(lp.t)}" cy="${Y(lp.sog)}" r="4" fill="${css(rampColor(RAMPS.speed, lp.sog))}" style="stroke:var(--bg)" stroke-width="2"/><text x="${X(lp.t) + 8}" y="${Y(lp.sog) + 4}" font-size="11" font-weight="600" style="fill:var(--ink)">${f1.format(lp.sog)}</text>`;
+  g += `<circle cx="${X(lp.t)}" cy="${Y(lp.sog)}" r="4" fill="${css(rampColor(RAMPS.speed, lp.sog))}" style="stroke:var(--bg)" stroke-width="2"/><text x="${X(lp.t) + 8}" y="${Y(lp.sog) + 4}" font-size="11" font-weight="600" style="fill:var(--ink)">${f1.format(sv(lp.sog))}</text>`;
   g += `<line id="xh" y1="${m.t}" y2="${Hh - m.b}" style="stroke:var(--ink)" opacity="0"/><circle id="xd" r="4" style="fill:var(--ink);stroke:var(--bg)" stroke-width="2" opacity="0"/><rect id="hit" x="${m.l}" y="0" width="${W - m.l - m.r}" height="${Hh}" fill="transparent"/>`;
   svg.innerHTML = g; box.prepend(svg);
   const xh = svg.querySelector('#xh'), xd = svg.querySelector('#xd'), hit = svg.querySelector('#hit');
   const show = e => { const r = svg.getBoundingClientRect(), x = (e.clientX - r.left) * W / r.width; let k = 0, bd = 1e9;
     pts.forEach((p, i) => { const d = Math.abs(X(p.t) - x); if (d < bd) { bd = d; k = i; } }); const p = pts[k];
     xh.setAttribute('x1', X(p.t)); xh.setAttribute('x2', X(p.t)); xh.setAttribute('opacity', .35); xd.setAttribute('cx', X(p.t)); xd.setAttribute('cy', Y(p.sog)); xd.setAttribute('opacity', 1);
-    tip.textContent = ''; const s = document.createElement('strong'); s.textContent = `${f1.format(p.sog)} nd`; const sp = document.createElement('span'); sp.textContent = fdt(p.t); tip.append(s, sp);
+    tip.textContent = ''; const s = document.createElement('strong'); s.textContent = fsp(p.sog); const sp = document.createElement('span'); sp.textContent = fdt(p.t); tip.append(s, sp);
     tip.style.left = Math.min(r.width - 60, Math.max(60, X(p.t) * r.width / W)) + 'px'; tip.style.opacity = 1; };
   const hide = () => { xh.setAttribute('opacity', 0); xd.setAttribute('opacity', 0); tip.style.opacity = 0; };
   hit.addEventListener('pointermove', show); hit.addEventListener('pointerdown', show); hit.addEventListener('pointerleave', hide); hit.addEventListener('pointercancel', hide);
   const tb = $('charttable'); tb.textContent = '';
-  pts.forEach(p => { const tr = document.createElement('tr'), a = document.createElement('td'), b = document.createElement('td'); a.textContent = fdt(p.t); b.textContent = `${f1.format(p.sog)} nœuds`; tr.append(a, b); tb.append(tr); });
+  pts.forEach(p => { const tr = document.createElement('tr'), a = document.createElement('td'), b = document.createElement('td'); a.textContent = fdt(p.t); b.textContent = fsp(p.sog); tr.append(a, b); tb.append(tr); });
 }
 
 /* ---------- Démarrage ---------- */
 $('recenter').addEventListener('click', () => { if (!S) return; const e = estimate(Date.now()) || S.last; map.easeTo({ center: [e.lon, e.lat], zoom: Math.max(map.getZoom(), 11), padding: pad(), duration: 700 }); });
 $('overview').addEventListener('click', () => overview(true));
 sideMQ.addEventListener('change', () => { layout(); if (S) overview(false); });
-window.addEventListener('resize', () => { layout(); const L = S && [...S.legs].reverse().find(l => l.pts.length >= 2); if (L) drawChart(L.pts); });
+window.addEventListener('resize', () => { layout(); const L = S && [...S.legs].reverse().find(l => l.pts.length >= 2); if (L) drawChart(L.pts); if (S) drawDays(); });
 
 async function refresh(first) {
   await loadAll(); if (!TRACK.length) return;

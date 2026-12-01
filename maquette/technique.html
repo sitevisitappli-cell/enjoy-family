@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<title>Technique · Enjoy Family</title>
+<style>
+:root{--bg:#f3efe7;--card:#fff;--ink:#0f2a44;--ink2:#6b7280;--hair:#efe9df;--ok:#2f9e5b;--warn:#d39b16;--err:#d6336c;--off:#9aa4ad}
+@media (prefers-color-scheme:dark){:root{--bg:#0d1620;--card:#16212d;--ink:#e6ebf1;--ink2:#93a0ae;--hair:#22303f}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.4 Inter,system-ui,-apple-system,sans-serif;-webkit-font-smoothing:antialiased;padding:calc(14px + env(safe-area-inset-top)) 14px calc(24px + env(safe-area-inset-bottom))}
+.num{font-feature-settings:'tnum' 1}
+header{display:flex;align-items:baseline;justify-content:space-between;gap:10px;max-width:760px;margin:0 auto 12px}
+h1{font-size:19px;margin:0;letter-spacing:-.01em}
+#maj{font-size:12px;color:var(--ink2)}
+main{display:grid;gap:10px;max-width:760px;margin:0 auto}
+@media (min-width:720px){main{grid-template-columns:1fr 1fr}.wide{grid-column:1/-1}}
+.c{background:var(--card);border-radius:14px;padding:13px 14px;box-shadow:0 1px 2px rgba(15,42,68,.06),0 6px 18px rgba(15,42,68,.06)}
+.c h2{display:flex;align-items:center;gap:8px;margin:0 0 9px;font-size:11px;letter-spacing:.07em;text-transform:uppercase}
+.d{width:10px;height:10px;border-radius:50%;background:var(--off);flex:none}
+.d.ok{background:var(--ok)}.d.warn{background:var(--warn)}.d.err{background:var(--err)}
+.st{margin-left:auto;font-size:11px;letter-spacing:0;text-transform:none;font-weight:600;color:var(--ink2)}
+dl{display:grid;grid-template-columns:auto 1fr;gap:6px 12px;margin:0;font-size:13px}
+dt{color:var(--ink2)} dd{margin:0;text-align:right;font-weight:550}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th{text-align:left;font-size:10.5px;letter-spacing:.05em;text-transform:uppercase;color:var(--ink2);font-weight:650;padding:0 0 5px}
+td{padding:5px 0;border-top:1px solid var(--hair);white-space:nowrap}
+td:last-child,th:last-child{text-align:right}
+.bar{height:8px;border-radius:4px;background:var(--hair);overflow:hidden;margin:8px 0 4px}
+.bar i{display:block;height:100%;background:var(--ok);border-radius:4px}
+.small{font-size:11.5px;color:var(--ink2)}
+a{color:inherit}
+</style>
+</head>
+<body>
+<header><h1>Enjoy Family · technique</h1><span id="maj" class="num"></span></header>
+<main>
+  <section class="c" id="c-balise"><h2><span class="d"></span>Balise Garmin<span class="st"></span></h2><dl class="num"></dl></section>
+  <section class="c" id="c-relais"><h2><span class="d"></span>Relais Cloudflare<span class="st"></span></h2><dl class="num"></dl></section>
+  <section class="c wide" id="c-github"><h2><span class="d"></span>Minuteur et GitHub<span class="st"></span></h2><dl class="num"></dl><table class="num" style="margin-top:10px"></table></section>
+  <section class="c" id="c-ais"><h2><span class="d"></span>AIS Open Waters<span class="st"></span></h2><dl class="num"></dl></section>
+  <section class="c" id="c-meteo"><h2><span class="d"></span>Quota Open-Meteo<span class="st"></span></h2><dl class="num"></dl><div class="bar"><i></i></div><div class="small" id="quota-note"></div></section>
+  <section class="c wide" id="c-donnees"><h2><span class="d"></span>Données publiées<span class="st"></span></h2><dl class="num"></dl></section>
+</main>
+<script>
+'use strict';
+// Page technique non listée : uniquement l'état des sources et de la publication (aucune donnée privée).
+const RELAIS = 'https://enjoy-family-relais.enjoy-family-relais.workers.dev/';
+const REPO = 'sitevisitappli-cell/enjoy-family', MMSI = '228336550', DEPART = Date.parse('2026-11-30T14:15:20Z');
+const H = 3600e3, $ = s => document.querySelector(s);
+const fdt = t => new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }).format(t);
+const f0 = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 });
+function ago(ms) { const m = Math.round(ms / 60000); if (m < 1) return 'à l’instant'; if (m < 60) return `il y a ${m} min`; const h = Math.floor(m / 60); return h < 48 ? `il y a ${h} h ${String(m % 60).padStart(2, '0')}` : `il y a ${Math.floor(h / 24)} j`; }
+const when = t => t ? `${fdt(t)} · ${ago(Date.now() - t)}` : '—';
+function card(id, state, label, rows) {
+  const c = $(id); c.querySelector('.d').className = 'd ' + (state || ''); c.querySelector('.st').textContent = label || '';
+  const dl = c.querySelector('dl'); dl.textContent = '';
+  for (const [k, v] of rows) { const dt = document.createElement('dt'), dd = document.createElement('dd'); dt.textContent = k; dd.textContent = v; dl.append(dt, dd); }
+}
+const get = async (u, opt) => { const t0 = performance.now(); try { const r = await fetch(u, { cache: 'no-store', ...opt }); return { ok: r.ok, status: r.status, ms: Math.round(performance.now() - t0), body: r.ok ? await r.json() : null }; } catch (e) { return { ok: false, status: 0, ms: Math.round(performance.now() - t0), error: e.message }; } };
+const local = u => get(`${u}?t=${Date.now()}`);
+
+async function balise() {
+  const r = await get(`${RELAIS}?since=${new Date(DEPART - 60e3).toISOString().slice(0, 16)}Z`);
+  card('#c-relais', r.ok ? 'ok' : 'err', r.ok ? 'répond' : 'ne répond pas', [['Réponse', r.ok ? `HTTP ${r.status} · ${r.ms} ms` : (r.status ? `HTTP ${r.status}` : 'injoignable')], ['Cache', '30 s (Garmin lu au plus 2 fois par minute)']]);
+  if (!r.ok) { card('#c-balise', 'err', 'inconnu', [['Relais', 'injoignable']]); return; }
+  const pts = r.body.points.map(p => ({ t: Date.parse(p[0]) })).sort((a, b) => a.t - b.t), last = pts.at(-1);
+  const gaps = pts.slice(1).map((p, i) => p.t - pts[i].t).sort((a, b) => a - b), iv = gaps.length ? gaps[Math.floor(gaps.length / 2)] : 4 * H;
+  const age = last ? Date.now() - last.t : Infinity, next = last ? last.t + iv : null;
+  const st = age < iv + 20 * 60e3 ? 'ok' : age < iv + 2 * H ? 'warn' : 'err';
+  card('#c-balise', st, st === 'ok' ? 'à l’heure' : st === 'warn' ? 'en retard' : 'muette', [
+    ['Dernier point', when(last?.t)], ['Points depuis le départ', String(pts.length)],
+    ['Intervalle mesuré', `${(iv / H).toFixed(1).replace('.', ',').replace(',0', '')} h`], ['Prochain attendu', next ? `${fdt(next)}${next < Date.now() ? ' (dépassé)' : ''}` : '—']]);
+}
+
+async function ais() {
+  const r = await get(`https://ais.openwaters.io/v1/vessels/${MMSI}`);
+  if (!r.ok) { card('#c-ais', r.status === 404 ? '' : 'err', r.status === 404 ? 'pas de donnée' : 'erreur', [['Réponse', r.status ? `HTTP ${r.status}` : 'injoignable']]); return; }
+  const seen = Date.parse(r.body?.properties?.seen), age = Date.now() - seen;
+  card('#c-ais', age < 30 * 60e3 ? 'ok' : '', age < 30 * 60e3 ? 'capté' : 'hors de portée', [['Dernière réception', when(seen)], ['Réponse', `${r.ms} ms`],
+    ['Couverture', 'antennes à terre seulement : perdu au large']]);
+}
+
+let ghAt = 0;
+async function github() {
+  if (Date.now() - ghAt < 110e3) return; ghAt = Date.now(); // 60 requêtes par heure sans compte : une toutes les 2 min au plus
+  const r = await get(`https://api.github.com/repos/${REPO}/actions/runs?per_page=12`, { headers: { accept: 'application/vnd.github+json' } });
+  if (!r.ok) { card('#c-github', 'err', 'API GitHub indisponible', [['Réponse', r.status === 403 ? 'limite de 60 requêtes par heure atteinte' : `HTTP ${r.status}`]]); return; }
+  const runs = r.body.workflow_runs, okRun = runs.find(x => x.conclusion === 'success'), timer = runs.find(x => /minuteur/.test(x.display_title || ''));
+  const age = okRun ? Date.now() - Date.parse(okRun.updated_at) : Infinity, timerAge = timer ? Date.now() - Date.parse(timer.created_at) : Infinity;
+  const st = age < 25 * 60e3 ? 'ok' : age < 2 * H ? 'warn' : 'err';
+  card('#c-github', st, timerAge < 25 * 60e3 ? 'minuteur actif' : 'minuteur inactif', [
+    ['Dernière publication réussie', when(okRun && Date.parse(okRun.updated_at))], ['Dernier passage du minuteur', when(timer && Date.parse(timer.created_at))],
+    ['En cours', String(runs.filter(x => x.status !== 'completed').length)]]);
+  const tb = $('#c-github table'); tb.textContent = '';
+  const head = document.createElement('tr'); ['Heure', 'Déclencheur', 'Durée', 'Résultat'].forEach(h => { const th = document.createElement('th'); th.textContent = h; head.append(th); }); tb.append(head);
+  for (const x of runs.slice(0, 8)) {
+    const tr = document.createElement('tr'), s = Date.parse(x.run_started_at || x.created_at), e = Date.parse(x.updated_at);
+    const by = /minuteur/.test(x.display_title || '') ? 'minuteur' : x.event === 'workflow_dispatch' ? 'manuel' : x.event === 'push' ? 'envoi de code' : x.event === 'schedule' ? 'planifié' : x.event;
+    const res = x.status !== 'completed' ? 'en cours' : x.conclusion === 'success' ? 'réussi' : x.conclusion === 'failure' ? 'échec' : x.conclusion;
+    [fdt(s), by, x.status === 'completed' ? `${Math.round((e - s) / 1000)} s` : '…'].forEach(v => { const td = document.createElement('td'); td.textContent = v; tr.append(td); });
+    const td = document.createElement('td'), a = document.createElement('a'); a.href = x.html_url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = res; td.append(a); tr.append(td); tb.append(tr);
+  }
+}
+
+async function donnees() {
+  const [etat, ver] = await Promise.all([local('etat.json'), fetch(`version.txt?t=${Date.now()}`, { cache: 'no-store' }).then(r => r.ok ? r.text() : '').catch(() => '')]);
+  const e = etat.body;
+  if (!e) { card('#c-donnees', 'warn', 'etat.json absent', [['Fichier', 'créé au prochain passage de la tâche GitHub']]); card('#c-meteo', '', '—', []); return; }
+  const routeAge = e.route ? Date.now() - Date.parse(e.route.calculee) : Infinity, etAge = Date.now() - Date.parse(e.generated);
+  const st = etAge < 25 * 60e3 && routeAge < 2 * H ? 'ok' : etAge < 2 * H ? 'warn' : 'err';
+  card('#c-donnees', st, st === 'ok' ? 'à jour' : 'en retard', [
+    ['Dernier passage', `${when(Date.parse(e.generated))} · ${e.declencheur}`], ['Version de la page', (ver || '').trim() || 'dev (local)'],
+    ['Balise archivée', `${e.balise.points} points · dernier ${e.balise.dernier ? fdt(Date.parse(e.balise.dernier)) : '—'}`],
+    ['AIS public', e.ais.dernier ? `${fdt(Date.parse(e.ais.dernier))} · ${e.ais.source || '—'}` : '—'],
+    ['Route la plus courte', e.route ? `${f0.format(e.route.milles)} milles · calculée ${ago(routeAge)}` : '—'],
+    ['Météo au bateau archivée', `${e.meteo_bateau.points} points`],
+    ...Object.entries(e.meteo?.grilles || {}).map(([k, g]) => [`Météo, grille ${k === 'large' ? 'large' : 'fine'}`, `${when(Date.parse(g.at))}`])]);
+  // quota : grille large à 00 h et 12 h UTC (avec la fine), grille fine seule à 06 h et 18 h UTC
+  const G = e.meteo?.grilles || {}, L = G.large?.appels || 0, F = G.fine?.appels || 0, jour = 2 * (L + F) + 2 * F, pct = Math.min(100, jour / 10000 * 100);
+  card('#c-meteo', pct < 85 ? 'ok' : 'warn', `≈ ${f0.format(jour)} / 10 000 par jour`, [['Grille large', `${f0.format(L)} appels · 00 h et 12 h UTC`], ['Grille fine', `${f0.format(F)} appels · toutes les 6 h`], ['Lancement manuel', `+${f0.format(L + F)} appels`]]);
+  $('#c-meteo .bar i').style.width = pct + '%'; $('#c-meteo .bar i').style.background = pct < 85 ? 'var(--ok)' : 'var(--warn)';
+  $('#quota-note').textContent = 'Estimation d’après la taille des grilles. Limite Open-Meteo gratuite : 10 000 appels par jour et 600 par minute.';
+}
+
+async function tout() { await Promise.all([balise(), ais(), github(), donnees()]); $('#maj').textContent = `vérifié à ${new Intl.DateTimeFormat('fr-FR', { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(Date.now())}`; }
+tout(); setInterval(tout, 60e3);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) tout(); });
+</script>
+</body>
+</html>
