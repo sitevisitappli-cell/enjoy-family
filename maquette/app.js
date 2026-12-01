@@ -71,7 +71,8 @@ const LIVE_GARMIN = 'https://enjoy-family-relais.enjoy-family-relais.workers.dev
 const json = u => fetch(`${u}?t=${Date.now()}`, { cache: 'no-store' }).then(r => r.ok ? r.json() : null).catch(() => null);
 let meteoAt = 0;
 async function loadAll() {
-  const wantMeteo = !METEO || Date.now() - meteoAt > 30 * 60e3;
+  const etat = await json('etat.json'); // résumé léger : dit si une nouvelle météo a été publiée
+  const wantMeteo = !METEO || Date.now() - meteoAt > 30 * 60e3 || (etat?.meteo?.generated && etat.meteo.generated !== METEO.generated);
   const [trk, ais0, route, meteo, prive, mb] = await Promise.all(['track.json', 'ais.json', 'route.json', wantMeteo ? 'meteo.json' : null, /^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? 'ais_prive.json' : null, 'meteo_bateau.json'].map(f => f ? json(f) : null));
   if (mb) MB = mb;
   if (meteo) meteoAt = Date.now();
@@ -85,7 +86,7 @@ async function loadAll() {
   pts.sort((a, b) => a.t - b.t);
   TRACK = pts.filter(p => p.t >= TRACK_START);
   ROUTE = route;
-  if (meteo) { METEO = meteo; for (const g of Object.values(meteo.grids)) prepGrid(g); }
+  if (meteo) { METEO = meteo; for (const g of Object.values(meteo.grids)) prepGrid(g); wxKey = ''; } // calque redessiné avec la nouvelle météo
 }
 function prepGrid(g) {
   const n = g.nlat * g.nlon; g.n = n; g.U = new Float32Array(g.nt * n); g.V = new Float32Array(g.nt * n);
@@ -372,7 +373,7 @@ function drawEstimate() {
   map.getSource('est')?.setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: [[S.last.lon, S.last.lat], [e.lon, e.lat]] } });
   $('estrow').hidden = $('estval').hidden = false;
   $('estval').textContent = ''; const key = document.createElement('i'); key.style.cssText = `background:${EST_COLOR};width:9px;height:9px;border-radius:50%`;
-  $('estval').append(key, `${dm(e)} · ${fsp(e.sog)} au ${Math.round(e.cog)}° depuis ${fHM.format(e.from)}`);
+  $('estval').append(key, `${dm(e)} · à ${fHM.format(Date.now())} · ${fsp(e.sog)} au ${Math.round(e.cog)}° depuis le point de ${fHM.format(e.from)}`);
   return e;
 }
 setInterval(drawEstimate, 5000);
@@ -584,6 +585,7 @@ document.querySelectorAll('#wxseg button').forEach(b => b.addEventListener('clic
 
 /* ---------- Frise : replay de ce qui a été fait (du départ à maintenant) ---------- */
 let T = Date.now(), NOW = Date.now(), anim = null, nightT = 0;
+let follow = true; // la frise suit l'heure qui passe, sauf si on la déplace ou qu'on rejoue la trace
 // de la sortie du port jusqu'à maintenant : pas de prévision dans la frise
 const tRange = () => { const t0 = TRACK.length ? TRACK[0].t : NOW; return [t0, Math.max(Date.now(), t0 + 60e3)]; };
 function posAt(t) { const last = TRACK[TRACK.length - 1]; return t <= last.t ? along(TRACK, t) : null; } // pas de position inventée dans le futur
@@ -602,13 +604,13 @@ function setT(t, force) {
   lab.append(bEl, sea, ` · ${live ? 'maintenant' : 'trace réelle'}${p && past && !live ? ` · ${fsp(p.sog || 0)}` : ''}${w ? ` · vent ${fsp(w.tws, 0)} ${card(w.twd)}` : ''}`);
   drawWx(T); drawWxPanel();
 }
-$('slider').addEventListener('input', e => { stop(); const [a, b] = tRange(); setT(a + (b - a) * e.target.value / 10000); });
+$('slider').addEventListener('input', e => { stop(); follow = e.target.value >= 9980; const [a, b] = tRange(); setT(follow ? Date.now() : a + (b - a) * e.target.value / 10000); });
 function stop() { if (anim) cancelAnimationFrame(anim.raf); anim = null; $('play').setAttribute('aria-pressed', 'false'); $('playicon').setAttribute('d', 'M7 5l12 7-12 7z'); }
 // lecture à la vitesse choisie (1 = temps réel) jusqu'à maintenant
 const speed = () => Number($('speed').value) || 60;
-function run(from) { stop(); let prev = performance.now(); setT(from);
+function run(from) { stop(); follow = false; let prev = performance.now(); setT(from);
   anim = { raf: 0 }; $('play').setAttribute('aria-pressed', 'true'); $('playicon').setAttribute('d', 'M7 5h3.5v14H7zM13.5 5H17v14h-3.5z');
-  const tick = now => { if (!anim) return; const nt = T + speed() * (now - prev); prev = now; if (nt >= Date.now()) { setT(Date.now()); stop(); return; } setT(nt); anim.raf = requestAnimationFrame(tick); };
+  const tick = now => { if (!anim) return; const nt = T + speed() * (now - prev); prev = now; if (nt >= Date.now()) { follow = true; setT(Date.now()); stop(); return; } setT(nt); anim.raf = requestAnimationFrame(tick); };
   anim.raf = requestAnimationFrame(tick); }
 $('play').addEventListener('click', () => { if (anim) return stop(); const [a, b] = tRange(); run(b - T < 2 * 60e3 ? a : T); }); // lecture jusqu'à maintenant
 $('speed').addEventListener('change', () => localStorage.setItem('ef.speed', $('speed').value));
@@ -803,7 +805,7 @@ async function refresh(first) {
   await loadAll(); if (!TRACK.length) return;
   NOW = Date.now(); S = stats(NOW); drawPanel(); layout();
   if (mapReady) { drawMapData(); if (first) focusBoat(false); }
-  if (first) { setT(NOW, true); setWxMode(wxMode); $('wxseg').hidden = wxMode === 'off'; pollLive(); } else if (!anim) setT(T); // ouverture : dernier point cherché tout de suite
+  if (first) { setT(NOW, true); setWxMode(wxMode); $('wxseg').hidden = wxMode === 'off'; pollLive(); } else if (!anim) setT(follow ? Date.now() : T); // ouverture : dernier point cherché tout de suite
 }
 /* ---------- Direct : dès qu'une nouvelle position existe, elle s'affiche (sans attendre la tâche GitHub) ---------- */
 function addLive(p) {
@@ -817,7 +819,7 @@ async function pollLive() {
   if (LIVE_GARMIN) try { const g = TRACK.filter(p => p.src === 'g').at(-1), since = new Date((g ? g.t : TRACK_START) + 1000).toISOString().slice(0, 16) + 'Z';
     const d = await fetch(`${LIVE_GARMIN}?since=${since}`, { cache: 'no-store' }).then(r => r.ok ? r.json() : null);
     for (const q of d?.points || []) added = addLive({ t: Date.parse(q[0]), lat: q[1], lon: q[2], sog: q[3], cog: q[4], src: 'g' }) || added; } catch {}
-  if (added) { NOW = Date.now(); S = stats(NOW); drawPanel(); layout(); if (mapReady) drawMapData(); if (!anim) setT(Date.now()); }
+  if (added) { NOW = Date.now(); S = stats(NOW); drawPanel(); layout(); if (mapReady) drawMapData(); if (!anim) setT(follow ? Date.now() : T); }
 }
 // toutes les minutes ; toutes les 20 s autour de l'heure attendue du prochain point de la balise
 (function loopLive() { pollLive().finally(() => { const g = TRACK.filter(p => p.src === 'g').at(-1), iv = (S && S.interval) || 4 * H;
@@ -870,7 +872,8 @@ function drawClocks() {
   const a = moonAge(now); $('moonico').innerHTML = moonSvg(a); $('moontxt').textContent = `${moonName(a)} · ${Math.round((1 - Math.cos(2 * Math.PI * a)) / 2 * 100)} %`;
 }
 function liveDot() { if (!S) return; const age = Date.now() - S.last.t; $('livedot').className = 'dot' + (age < 20 * 60e3 ? ' live' : age < 6 * H ? ' recent' : ''); }
-setInterval(() => { if (S) { $('last').textContent = `Dernier point ${ago(Date.now() - S.last.t)} · ${fdt(S.last.t)}`; liveDot(); seaTime(); drawClocks(); } }, 30e3);
+setInterval(() => { if (S) { $('last').textContent = `Dernier point ${ago(Date.now() - S.last.t)} · ${fdt(S.last.t)}`; liveDot(); seaTime(); drawClocks();
+  if (follow && !anim) setT(Date.now()); } }, 30e3); // frise, météo au bateau et heure affichée avancent toutes seules
 // une carte ouverte dans un onglet caché ne se dessine pas : on la redessine quand l'onglet redevient visible
 document.addEventListener('visibilitychange', () => { if (document.hidden) return;
   if (window.map?.resize) { map.resize(); map.triggerRepaint(); }
