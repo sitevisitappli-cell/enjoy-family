@@ -803,7 +803,7 @@ async function refresh(first) {
   await loadAll(); if (!TRACK.length) return;
   NOW = Date.now(); S = stats(NOW); drawPanel(); layout();
   if (mapReady) { drawMapData(); if (first) focusBoat(false); }
-  if (first) { setT(NOW, true); setWxMode(wxMode); $('wxseg').hidden = wxMode === 'off'; } else if (!anim) setT(T);
+  if (first) { setT(NOW, true); setWxMode(wxMode); $('wxseg').hidden = wxMode === 'off'; pollLive(); } else if (!anim) setT(T); // ouverture : dernier point cherché tout de suite
 }
 /* ---------- Direct : dès qu'une nouvelle position existe, elle s'affiche (sans attendre la tâche GitHub) ---------- */
 function addLive(p) {

@@ -87,7 +87,7 @@ async function github() {
   if (Date.now() - ghAt < 110e3) return; ghAt = Date.now(); // 60 requêtes par heure sans compte : une toutes les 2 min au plus
   const r = await get(`https://api.github.com/repos/${REPO}/actions/runs?per_page=12`, { headers: { accept: 'application/vnd.github+json' } });
   if (!r.ok) { card('#c-github', 'err', 'API GitHub indisponible', [['Réponse', r.status === 403 ? 'limite de 60 requêtes par heure atteinte' : `HTTP ${r.status}`]]); return; }
-  const runs = r.body.workflow_runs, okRun = runs.find(x => x.conclusion === 'success'), timer = runs.find(x => /minuteur/.test(x.display_title || ''));
+  const runs = r.body.workflow_runs, okRun = runs.find(x => x.conclusion === 'success'), timer = runs.find(x => (x.event === 'workflow_dispatch' && /minuteur/.test(x.display_title || '')));
   const age = okRun ? Date.now() - Date.parse(okRun.updated_at) : Infinity, timerAge = timer ? Date.now() - Date.parse(timer.created_at) : Infinity;
   const st = age < 25 * 60e3 ? 'ok' : age < 2 * H ? 'warn' : 'err';
   card('#c-github', st, timerAge < 25 * 60e3 ? 'minuteur actif' : 'minuteur inactif', [
@@ -97,7 +97,7 @@ async function github() {
   const head = document.createElement('tr'); ['Heure', 'Déclencheur', 'Durée', 'Résultat'].forEach(h => { const th = document.createElement('th'); th.textContent = h; head.append(th); }); tb.append(head);
   for (const x of runs.slice(0, 8)) {
     const tr = document.createElement('tr'), s = Date.parse(x.run_started_at || x.created_at), e = Date.parse(x.updated_at);
-    const by = /minuteur/.test(x.display_title || '') ? 'minuteur' : x.event === 'workflow_dispatch' ? 'manuel' : x.event === 'push' ? 'envoi de code' : x.event === 'schedule' ? 'planifié' : x.event;
+    const by = (x.event === 'workflow_dispatch' && /minuteur/.test(x.display_title || '')) ? 'minuteur' : x.event === 'workflow_dispatch' ? 'manuel' : x.event === 'push' ? 'envoi de code' : x.event === 'schedule' ? 'planifié' : x.event;
     const res = x.status !== 'completed' ? 'en cours' : x.conclusion === 'success' ? 'réussi' : x.conclusion === 'failure' ? 'échec' : x.conclusion;
     [fdt(s), by, x.status === 'completed' ? `${Math.round((e - s) / 1000)} s` : '…'].forEach(v => { const td = document.createElement('td'); td.textContent = v; tr.append(td); });
     const td = document.createElement('td'), a = document.createElement('a'); a.href = x.html_url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = res; td.append(a); tr.append(td); tb.append(tr);
