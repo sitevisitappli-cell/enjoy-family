@@ -1,12 +1,14 @@
 // Route la plus courte du dernier point connu jusqu'au Marin, en contournant les terres
 // (côtes Natural Earth 1:10 M, marge de sécurité de 2 milles). Pas de météo, pas de polaire.
 // Écrit maquette/route.json. Usage : node outils/route_courte.mjs
+// Autre bateau : BATEAU=julvic node outils/route_courte.mjs (lit et écrit dans maquette/julvic/)
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const M = p => join(ROOT, 'maquette', p);
+const B = p => join(ROOT, 'maquette', process.env.BATEAU || '', p); // fichiers du bateau (trace, AIS, route)
 const MARINA = { name: 'Le Marin', lat: 14.46815, lon: -60.86818 };
 // la marina est au fond d'une baie ouverte au sud-ouest : on vise un point d'approche, puis l'entrée de baie
 const APPROCHE = { lat: 14.40, lon: -60.92 };
@@ -15,7 +17,7 @@ const MARGE_NM = 2, PAS_NM = 18, CAP_DEG = 5;
 
 /* ---------- Point de départ : dernier point connu (balise ou AIS) ---------- */
 const pts = [];
-for (const f of ['track.json', 'ais.json']) if (existsSync(M(f))) pts.push(...JSON.parse(readFileSync(M(f), 'utf8')).points);
+for (const f of ['track.json', 'ais.json']) if (existsSync(B(f))) pts.push(...JSON.parse(readFileSync(B(f), 'utf8')).points);
 pts.sort((a, b) => Date.parse(a[0]) - Date.parse(b[0]));
 const last = pts.at(-1), START = { t: last[0], lat: last[1], lon: last[2] };
 
@@ -106,7 +108,7 @@ for (let k = 1; k < knots.length; k++) { const g = gc(knots[k - 1], knots[k]); l
 line.push(...FINAL);
 let milles = 0; for (let k = 1; k < line.length; k++) milles += nm(line[k - 1], line[k]);
 const r4 = v => Math.round(v * 1e4) / 1e4;
-writeFileSync(M('route.json'), JSON.stringify({
+writeFileSync(B('route.json'), JSON.stringify({
   generated: new Date().toISOString(), start: START, dest: MARINA, marge_cotes_milles: MARGE_NM,
   directe_milles: Math.round(nm(START, MARINA)),
   courte: { milles: Math.round(milles), points: line.map(p => [r4(p.lat), r4(p.lon)]) },

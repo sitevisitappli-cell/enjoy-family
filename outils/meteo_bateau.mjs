@@ -3,17 +3,19 @@
 // passés serait perdue (records « plus forte rafale », etc.). Chaque point n'est archivé qu'une fois,
 // avec la prévision la plus récente qui couvre son heure.
 // Format : { points: [[heure ISO, vent nd, rafales nd, direction °, houle m, air °C, eau °C], …] }
+// Autre bateau : BATEAU=julvic DEPART=2026-12-01T13:39:00Z node outils/meteo_bateau.mjs (fichiers de maquette/julvic/)
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'maquette');
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', 'maquette');
+const DIR = process.env.BATEAU ? join(ROOT, process.env.BATEAU) : ROOT; // trace et archive du bateau ; la météo est commune
 const read = f => existsSync(join(DIR, f)) ? JSON.parse(readFileSync(join(DIR, f), 'utf8')) : null;
-const meteo = read('meteo.json');
+const meteo = existsSync(join(ROOT, 'meteo.json')) ? JSON.parse(readFileSync(join(ROOT, 'meteo.json'), 'utf8')) : null;
 if (!meteo) { console.log('pas de meteo.json'); process.exit(0); }
 const out = read('meteo_bateau.json') || { points: [] };
 const have = new Set(out.points.map(p => p[0]));
-const DEPART = Date.parse('2026-11-30T14:15:20Z');
+const DEPART = Date.parse(process.env.DEPART || '2026-11-30T14:15:20Z');
 
 const pts = [...(read('track.json')?.points || []), ...(read('ais.json')?.points || [])]
   .filter(p => Date.parse(p[0]) >= DEPART && !have.has(p[0]));
@@ -49,4 +51,4 @@ for (const [iso, lat, lon] of pts) {
 out.points.sort((a, b) => a[0].localeCompare(b[0]));
 out.generated = new Date().toISOString();
 writeFileSync(join(DIR, 'meteo_bateau.json'), JSON.stringify(out));
-console.log(`météo au bateau : +${add} point(s), ${out.points.length} archivés`);
+console.log(`météo au bateau${process.env.BATEAU ? ' (' + process.env.BATEAU + ')' : ''} : +${add} point(s), ${out.points.length} archivés`);

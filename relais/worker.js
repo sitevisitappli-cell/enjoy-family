@@ -4,6 +4,12 @@
 // (jamais le nom du titulaire ni l'IMEI), et renvoie le tout en JSON avec l'en-tête CORS.
 // Réponse mise en cache 30 s pour ne pas solliciter Garmin à chaque visite.
 //
+// /julvic : même chose pour la balise inReach de Julvic, partagée par Garmin LiveTrack (page …/duoenjoyjulvic/).
+// LiveTrack n'a pas de flux : on charge la page de la session pour son jeton csrf et son cookie, puis on lit
+// l'API des positions (non documentée). Le cap est calculé entre deux points ; le nom du titulaire n'est jamais gardé.
+// Le lien de partage est un secret Cloudflare : wrangler secret put JULVIC_LIVETRACK (valeur « <session>/<jeton> »).
+// Réponse { boat: 'julvic', points } mise en cache 60 s.
+//
 // Minuteur (toutes les 15 min, voir wrangler.toml) : relance la tâche GitHub « Mise à jour du suivi »
 // (balise, AIS, météo, route, publication), car les tâches planifiées de GitHub ne démarrent pas.
 // Il faut un jeton GitHub limité à ce dépôt (droit « Actions : lecture et écriture »), enregistré
@@ -16,6 +22,7 @@ export default {
     const url = new URL(req.url);
     const asked = url.searchParams.get('since') || '';
     const since = /^\d{4}-\d\d-\d\dT\d\d:\d\dZ$/.test(asked) ? asked : new Date(Date.now() - 24 * 3600e3).toISOString().slice(0, 16) + 'Z';
+    if (url.pathname === '/julvic') return julvic(env, ctx, since);
     const key = new Request(`https://relais.local/garmin?since=${since}`);
     const cache = caches.default;
     let res = await cache.match(key);
@@ -41,6 +48,39 @@ export default {
     ctx.waitUntil(relancer(env, event.cron));
   },
 };
+
+const UA = 'Mozilla/5.0 (enjoy-family-relais)'; // ASCII seulement : LiveTrack refuse un caractère accentué (403)
+async function julvic(env, ctx, since) {
+  const [S, T] = (env.JULVIC_LIVETRACK || '').split('/');
+  if (!S || !T) return json({ boat: 'julvic', error: 'lien LiveTrack absent' }, 503);
+  const key = new Request(`https://relais.local/julvic?since=${since}`);
+  const cache = caches.default;
+  let res = await cache.match(key);
+  if (res) return res;
+  const page = await fetch(`https://live.garmin.com/session/${S}/token/${T}`, { headers: { 'User-Agent': UA } });
+  if (!page.ok) return json({ boat: 'julvic', error: `livetrack page ${page.status}` }, 502);
+  const csrf = (await page.text()).match(/<meta[^>]+name="csrf-token"[^>]+content="([^"]+)"/)?.[1];
+  if (!csrf) return json({ boat: 'julvic', error: 'livetrack csrf' }, 502);
+  const cookie = page.headers.getSetCookie().map(c => c.split(';')[0]).join('; ');
+  const r = await fetch(`https://live.garmin.com/api/sessions/${S}/track-points/common?token=${T}`,
+    { headers: { 'Livetrack-Csrf-Token': csrf, Cookie: cookie, 'User-Agent': UA, Accept: 'application/json' } });
+  if (!r.ok) return json({ boat: 'julvic', error: `livetrack api ${r.status}` }, 502);
+  const { trackPoints = [] } = await r.json(), all = [];
+  for (const p of trackPoints) {
+    const t = Date.parse(p.dateTime), lat = p.position?.lat, lon = p.position?.lon;
+    if (!isFinite(t) || !isFinite(lat) || !isFinite(lon)) continue;
+    all.push([new Date(t).toISOString().replace('.000', ''), +lat.toFixed(5), +lon.toFixed(5), Math.round((p.speed || 0) * 1.943844 * 10) / 10, null]);
+  }
+  all.sort((a, b) => a[0].localeCompare(b[0]));
+  all.forEach((p, i) => { p[4] = i ? Math.round(brg(all[i - 1], p)) : null; }); // cap : depuis le point précédent (calculé avant le filtre « since »)
+  const from = Date.parse(since);
+  res = json({ boat: 'julvic', points: all.filter(p => Date.parse(p[0]) >= from) }, 200, 60);
+  ctx.waitUntil(cache.put(key, res.clone()));
+  return res;
+}
+const rad = d => d * Math.PI / 180;
+const brg = (a, b) => { const p1 = rad(a[1]), p2 = rad(b[1]), dl = rad(b[2] - a[2]);
+  return (Math.atan2(Math.sin(dl) * Math.cos(p2), Math.cos(p1) * Math.sin(p2) - Math.sin(p1) * Math.cos(p2) * Math.cos(dl)) * 180 / Math.PI + 360) % 360; };
 
 async function relancer(env, cron) {
   if (!env.GH_TOKEN) { console.log('minuteur : pas de jeton GH_TOKEN, rien à relancer'); return; }

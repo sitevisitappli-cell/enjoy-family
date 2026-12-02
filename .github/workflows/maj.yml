@@ -1,5 +1,5 @@
-# Mise à jour automatique du suivi d'Enjoy Family et publication sur GitHub Pages.
-# Toutes les 15 min : balise Garmin, AIS Open Waters, météo au bateau, route la plus courte.
+# Mise à jour automatique du suivi d'Enjoy Family (et de Julvic, page duoenjoyjulvic/) et publication sur GitHub Pages.
+# Toutes les 15 min : balises Garmin (MapShare, LiveTrack), AIS Open Waters, météo au bateau, route la plus courte.
 # Météo Open-Meteo : grille fine autour du bateau toutes les 6 h, grille large de la traversée à 00 h et 12 h UTC.
 # Le rythme de 15 min vient du minuteur Cloudflare (relais/worker.js) : les tâches planifiées de GitHub
 # (« schedule ») ne démarraient pas. Les garder en plus doublerait les appels météo (quota de 10 000 par jour).
@@ -50,6 +50,17 @@ jobs:
         continue-on-error: true
         run: node outils/ais_openwaters.mjs
 
+      # deuxième bateau (page duoenjoyjulvic/) : balise inReach partagée par Garmin LiveTrack ; lien rangé dans le secret JULVIC_LIVETRACK
+      - name: Balise Julvic (Garmin LiveTrack)
+        continue-on-error: true
+        env:
+          JULVIC_LIVETRACK: ${{ secrets.JULVIC_LIVETRACK }}
+        run: node outils/julvic_livetrack.mjs
+
+      - name: AIS Open Waters (Julvic)
+        continue-on-error: true
+        run: AIS_MMSI=228011600 AIS_OUT=maquette/julvic/ais.json AIS_START=2026-12-01T13:39:00Z node outils/ais_openwaters.mjs
+
       - name: Météo (toutes les 6 h, ou au lancement manuel)
         continue-on-error: true
         run: |
@@ -70,15 +81,23 @@ jobs:
         continue-on-error: true
         run: node outils/meteo_bateau.mjs
 
+      - name: Météo au bateau (Julvic)
+        continue-on-error: true
+        run: BATEAU=julvic DEPART=2026-12-01T13:39:00Z node outils/meteo_bateau.mjs
+
       - name: Route la plus courte
         continue-on-error: true
         run: node outils/route_courte.mjs
+
+      - name: Route la plus courte (Julvic)
+        continue-on-error: true
+        run: BATEAU=julvic node outils/route_courte.mjs
 
       - name: Enregistrer les données
         run: |
           git config user.name "suivi-enjoy-family"
           git config user.email "actions@users.noreply.github.com"
-          git add maquette/*.json
+          git add maquette/*.json maquette/julvic/*.json
           git diff --cached --quiet || git commit -m "Mise à jour du suivi $(date -u +%Y-%m-%dT%H:%MZ)"
           git push || true
 
@@ -92,6 +111,10 @@ jobs:
           V=$(cat maquette/index.html maquette/app.js | sha1sum | cut -c1-7)
           sed -i "s#src=\"app.js\"#src=\"app.js?v=$V\"#; s#window.BUILD = 'dev'#window.BUILD = '$V'#" maquette/index.html
           echo "$V" > maquette/version.txt
+          # page à deux bateaux (duoenjoyjulvic/) : son propre numéro de version
+          V2=$(cat maquette/duoenjoyjulvic/index.html maquette/duoenjoyjulvic/app.js | sha1sum | cut -c1-7)
+          sed -i "s#src=\"app.js\"#src=\"app.js?v=$V2\"#; s#window.BUILD = 'dev'#window.BUILD = '$V2'#" maquette/duoenjoyjulvic/index.html
+          echo "$V2" > maquette/duoenjoyjulvic/version.txt
 
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

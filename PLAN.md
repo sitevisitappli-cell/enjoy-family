@@ -454,3 +454,19 @@ Ces ajouts sont dans la maquette ([maquette/index.html](maquette/index.html) et 
 - **Distance par jour et records :** barres par jour de mer, meilleure journée, vitesse max, plus forte rafale (modèle). La météo au passage du bateau est archivée dans `meteo_bateau.json` (outils/meteo_bateau.mjs).
 - **Unités :** nœuds et milles, ou km/h et km (bouton dans le bandeau, choix mémorisé).
 - **Correction :** la vue d'ensemble dézoomait jusqu'au monde entier (marge du panneau comptée deux fois).
+
+## 15. Page à deux bateaux : Enjoy Family et Julvic (2 décembre, écrite et vérifiée en local)
+
+- **Adresse :** …/enjoy-family/duoenjoyjulvic/, liée nulle part depuis la page principale. Fichiers : [maquette/duoenjoyjulvic/index.html](maquette/duoenjoyjulvic/index.html) et [maquette/duoenjoyjulvic/app.js](maquette/duoenjoyjulvic/app.js), même présentation et mêmes calculs que la page principale (sans la vue 3D).
+- **Julvic :** MMSI 228011600, parti de Mindelo (Cap-Vert) le 1er décembre à 13 h 39 UTC (heure MarineTraffic), à destination du Marin comme Enjoy Family. Route la plus courte : `BATEAU=julvic node outils/route_courte.mjs` écrit `maquette/julvic/route.json` (1 926 milles le 2 déc. au point de 16 h 59 UTC). Un bateau sans destination connue (`dest: null` dans `BOATS`) n'aurait ni route, ni distance restante, ni arrivée.
+- **Sources de Julvic :**
+  - balise inReach partagée par Garmin LiveTrack (pas de MapShare) : [outils/julvic_livetrack.mjs](outils/julvic_livetrack.mjs) écrit `maquette/julvic/track.json`. LiveTrack n'a pas de flux : la page de la session donne un jeton csrf et un cookie, puis l'API des positions (non documentée) répond. Pas de cap fourni : il est calculé entre deux points ;
+  - AIS Open Waters : le même outil que pour Enjoy Family (`AIS_MMSI`, `AIS_OUT`, `AIS_START`) écrit `maquette/julvic/ais.json` ;
+  - MarineTraffic (gratuit, 24 h d'historique) : la trace du 1er déc. 20 h 15 → 22 h 00 UTC a été relue à la main et reste dans `prive/` et `maquette/julvic/ais_prive.json` (non publiés). Seuls le départ (heure MarineTraffic, position de la Marina Mindelo d'après OpenStreetMap) et la dernière position relue sont publiés. Le segment 13 h 39 → 20 h 15 n'est plus disponible ;
+  - météo au bateau : `BATEAU=julvic DEPART=… node outils/meteo_bateau.mjs` (grille large de meteo.json ; pas de grille fine, quota Open-Meteo).
+- **Lien LiveTrack :** jamais dans le code. Secret GitHub `JULVIC_LIVETRACK`, fichier `.env` en local, secret Cloudflare pour le relais. Valeur : `<session>/<jeton>`.
+- **Relais :** route `/julvic` dans [relais/worker.js](relais/worker.js), réponse `{ boat: 'julvic', points }` en cache 60 s. La page ignore toute réponse qui ne nomme pas le bateau (l'ancien relais renvoie Enjoy Family à toutes les adresses).
+- **Ce qui change par rapport à la page principale :** couleur par bateau (Enjoy Family doré, Julvic violet) sur la flèche, la bordure de la trace, les cartes, l'horloge à bord et les courbes ; deux cartes résumé côte à côte (toucher une carte centre le bateau) ; distance entre les deux bateaux dans le bandeau ; tableaux comparatifs (Chiffres, position, météo, étapes, distance par jour) ; frise commune depuis le premier départ ; bouton recentrer : les deux bateaux dans l'écran.
+- **Prochaine position :** un décompte par bateau en haut de la carte (anneau à sa couleur), calculé sur l'intervalle médian de ses propres points de balise (4 h pour les deux ; Julvic émet à hh:59:30 UTC).
+- **Noms sur la carte :** en vue éloignée, le nom d'un port de départ s'efface tant que le nom d'un bateau le recouvre.
+- **Tâche GitHub :** quatre étapes ajoutées (balise, AIS, météo et route de Julvic) ; numéro de version propre à la page à deux bateaux (`maquette/duoenjoyjulvic/version.txt`).
