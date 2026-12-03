@@ -65,6 +65,7 @@ const speedExpr = ['interpolate', ['linear'], ['get', 'sog'], ...RAMPS.speed.sto
 
 /* ---------- Données ---------- */
 let TRACK = [], ROUTE = null, METEO = null, S = null, LIVE = [], MB = null; // MB : météo archivée au passage du bateau
+let V3 = null, view3d = false; // module de la vue 3D (3d.js), chargé au premier appui
 // relais Cloudflare pour lire la balise Garmin depuis la page (le site Garmin l'interdit en direct) ; vide = pas de relais
 const LIVE_GARMIN = 'https://enjoy-family-relais.enjoy-family-relais.workers.dev/';
 // ?t=… : GitHub Pages garde sinon une copie des fichiers jusqu'à 10 min sur ses serveurs
@@ -166,6 +167,7 @@ function layout() {
   body.classList.toggle('mini', !sideMQ.matches && sheetState === 'mini');
   if (!sideMQ.matches) { const px = sheetPx(); body.style.setProperty('--peek', px.peek + 'px'); body.style.setProperty('--sheetvis', (sheetState === 'mini' ? px.mini : px.peek) + 'px'); }
   if (window.map?.resize) map.resize();
+  if (view3d) V3?.resize();
 }
 function setSheet(st) { sheetState = st; panel.classList.toggle('open', st === 'open'); layout(); }
 function setCollapsed(c) { collapsed = c; localStorage.setItem('ef.collapsed', c ? '1' : '0'); layout(); }
@@ -795,6 +797,41 @@ function drawChart(pts) {
   pts.forEach(p => { const tr = document.createElement('tr'), a = document.createElement('td'), b = document.createElement('td'); a.textContent = fdt(p.t); b.textContent = fsp(p.sog); tr.append(a, b); tb.append(tr); });
 }
 
+/* ---------- Vue 3D : le bateau dans la mer, le vent et la lumière de l'instant T (module 3d.js, Three.js chargé à la demande) ---------- */
+function scene3d() { // position, cap, vitesse et météo à l'instant affiché sur la frise
+  if (!S) return null; const last = S.last;
+  const p = posAt(T) || estimate(T) || { lat: last.lat, lon: last.lon, sog: last.sog, cog: last.cog };
+  const { path, cur } = path3d(T, p);
+  return { T, lat: p.lat, lon: p.lon, hdg: p.hdg ?? p.cog ?? last.cog ?? 0, sog: p.sog || 0, w: sample(p.lat, p.lon, T), moon: moonAge(T), departed: T >= DEPART_T, path, cur };
+}
+function path3d(T, p) { // ligne dessinée sur l'eau : trace parcourue jusqu'à T, position courante, puis la suite connue de la trace (replay) ou la route la plus courte
+  const past = TRACK.filter(q => q.t <= T).slice(-8).map(q => [q.lat, q.lon, q.sog]);
+  let next = TRACK.filter(q => q.t > T).slice(0, 8).map(q => [q.lat, q.lon, q.sog]);
+  const r = ROUTE?.courte?.points || [];
+  if (!next.length && r.length >= 2) { // route restante : à partir du point de route le plus proche du bateau, ou du suivant si le bateau l'a dépassé
+    const kx = Math.cos(rad(p.lat)); let bi = 0, bd = Infinity;
+    r.forEach((q, i) => { const d = Math.hypot(q[0] - p.lat, (q[1] - p.lon) * kx); if (d < bd) { bd = d; bi = i; } });
+    const a = r[bi], b = r[Math.min(bi + 1, r.length - 1)], ahead = (b[0] - a[0]) * (a[0] - p.lat) + (b[1] - a[1]) * (a[1] - p.lon) * kx * kx > 0; // le point le plus proche est-il encore devant ?
+    next = r.slice(ahead ? bi : bi + 1, bi + 9).map(q => [q[0], q[1], null]);
+  }
+  return { path: [...past, [p.lat, p.lon, p.sog || 0], ...next], cur: past.length };
+}
+const fLL2 = new Intl.NumberFormat('fr-FR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }), dmm = v => { const a = Math.abs(v), d = Math.floor(a); return `${d}°${fLL2.format((a - d) * 60)}'`; };
+const BRIDGE3D = { scene: scene3d, pad, fmt: { fsp, f0, f1, card } };
+async function set3d(on) {
+  const btn = $('btn3d');
+  if (on && !V3) { btn.disabled = true; try { V3 = await import(`./3d.js${window.BUILD && window.BUILD !== 'dev' ? `?v=${window.BUILD}` : ''}`); } catch (e) { console.warn('vue 3D indisponible', e); on = false; } btn.disabled = false; }
+  view3d = on && !!V3; localStorage.setItem('ef.view3d', view3d ? '1' : '0');
+  btn.setAttribute('aria-pressed', String(view3d)); body.classList.toggle('three', view3d); $('camseg').hidden = !view3d; $('btnsnap').hidden = !view3d; $('three').hidden = !view3d;
+  const cm = localStorage.getItem('ef.cam') || 'chase'; document.querySelectorAll('#camseg button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.cam === cm)));
+  if (view3d) { flowStop(); try { await V3.start($('three'), BRIDGE3D); } catch (e) { console.warn('vue 3D', e); set3d(false); } }
+  else { V3?.stop(); map.resize(); if (FLOWMODES.includes(wxMode)) flowStart(); }
+}
+$('btn3d').addEventListener('click', () => set3d(!view3d));
+$('btnsnap').addEventListener('click', () => { const s = scene3d(); if (!s || !V3) return; // image de la vue 3D : partagée sur téléphone, téléchargée sur ordinateur, avec la date et la position de l'instant affiché
+  V3.snapshot(`Enjoy Family · ${fdt(s.T)} · ${dmm(s.lat)} ${s.lat >= 0 ? 'N' : 'S'} ${dmm(s.lon)} ${s.lon >= 0 ? 'E' : 'O'} · ${fsp(s.sog)} · cap ${Math.round(s.hdg)}°`); });
+document.querySelectorAll('#camseg button').forEach(b => b.addEventListener('click', () => { V3?.setCamera(b.dataset.cam); document.querySelectorAll('#camseg button').forEach(x => x.setAttribute('aria-pressed', String(x === b))); }));
+
 /* ---------- Démarrage ---------- */
 $('recenter').addEventListener('click', () => { if (!S) return; const e = estimate(Date.now()) || S.last; map.easeTo({ center: [e.lon, e.lat], zoom: Math.max(map.getZoom(), 11), padding: pad(), duration: 700 }); });
 $('overview').addEventListener('click', () => overview(true));
@@ -805,7 +842,8 @@ async function refresh(first) {
   await loadAll(); if (!TRACK.length) return;
   NOW = Date.now(); S = stats(NOW); drawPanel(); layout();
   if (mapReady) { drawMapData(); if (first) focusBoat(false); }
-  if (first) { setT(NOW, true); setWxMode(wxMode); $('wxseg').hidden = wxMode === 'off'; pollLive(); } else if (!anim) setT(follow ? Date.now() : T); // ouverture : dernier point cherché tout de suite
+  if (first) { setT(NOW, true); setWxMode(wxMode); $('wxseg').hidden = wxMode === 'off'; pollLive(); if (localStorage.getItem('ef.view3d') === '1') set3d(true); } // ouverture : dernier point cherché tout de suite
+  else if (!anim) setT(follow ? Date.now() : T);
 }
 /* ---------- Direct : dès qu'une nouvelle position existe, elle s'affiche (sans attendre la tâche GitHub) ---------- */
 function addLive(p) {

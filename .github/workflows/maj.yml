@@ -108,7 +108,7 @@ jobs:
       - name: Version du code (évite l'ancien code en cache chez les visiteurs)
         run: |
           # version = empreinte du code (page + script) : les mises à jour de données ne rechargent pas la page des visiteurs
-          V=$(cat maquette/index.html maquette/app.js | sha1sum | cut -c1-7)
+          V=$(cat maquette/index.html maquette/app.js maquette/3d.js | sha1sum | cut -c1-7)
           sed -i "s#src=\"app.js\"#src=\"app.js?v=$V\"#; s#window.BUILD = 'dev'#window.BUILD = '$V'#" maquette/index.html
           echo "$V" > maquette/version.txt
           # page à deux bateaux (duoenjoyjulvic/) : son propre numéro de version
